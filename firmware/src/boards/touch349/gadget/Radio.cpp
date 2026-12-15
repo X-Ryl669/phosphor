@@ -501,6 +501,21 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
 
 bool Radio_Ready() { return ready; }
 
+void Radio_ReclaimPins()
+{
+  i2s_chan_handle_t tx = audio ? audio->getTxHandle() : nullptr;
+  if (!tx) return;
+  bool was_on = i2s_channel_disable(tx) == ESP_OK;  // the pins can only change while the channel is stopped
+  i2s_std_gpio_config_t g = {};
+  g.mclk = (gpio_num_t)I2S_MCLK_PIN;
+  g.bclk = (gpio_num_t)I2S_BCLK_PIN;
+  g.ws = (gpio_num_t)I2S_LRC_PIN;
+  g.dout = (gpio_num_t)I2S_DOUT_PIN;
+  g.din = I2S_GPIO_UNUSED;
+  i2s_channel_reconfig_std_gpio(tx, &g);
+  if (was_on) i2s_channel_enable(tx);
+}
+
 void Radio_Play(int idx)
 {
   if (idx < 0 || idx >= settings::stationCount()) {

@@ -19,6 +19,7 @@
 #include "Px.h"
 #include "Snowglobe.h"
 #include "Radio.h"
+#include "Diag.h"
 #include "RadioFace.h"
 #include "Settings.h"
 #include "SettingsUi.h"
@@ -950,6 +951,7 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   alarm_m = prefs.getUChar("al_m", 30);
   egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
+  Diag_Begin(bus);
   Radio_SetVolume(prefs.getUChar("volume", 30));
   int st = prefs.getUChar("st2", 6);
   if (st < settings::stationCount()) {

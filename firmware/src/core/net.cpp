@@ -36,6 +36,7 @@
 #include "UpdateCheck.h"
 #ifdef BOARD_TOUCH349
 #include "../boards/touch349/gadget/Motion.h"
+#include "../boards/touch349/gadget/Diag.h"
 #endif
 #if __has_include("../../secrets.h")
 #include "../../secrets.h"
@@ -188,6 +189,12 @@ static void setupRoutes()
   });
 
   server.on("/status", HTTP_GET, sendStatus);
+#ifdef BOARD_TOUCH349
+  // Memory in detail and the I2C bus; ?mic=1 (&ms=1000) also records from the microphone (radio off)
+  server.on("/diag", HTTP_GET, []() {
+    server.send(200, "application/json", Diag_Report(server.arg("mic") == "1", server.hasArg("ms") ? server.arg("ms").toInt() : 1000) + "\n");
+  });
+#endif
 
   server.on("/screen", HTTP_GET, []() {
     const uint8_t *buf = state.mode == Mode::Image ? state.image : nullptr;

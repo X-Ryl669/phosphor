@@ -50,3 +50,6 @@ void Radio_Trace(int8_t out[RADIO_TRACE]);
 
 // count beeps of hz for ms each, gap_ms apart; mixed into the radio, or played alone.
 void Radio_Beep(int hz, int ms, int count = 1, int gap_ms = 120);
+
+// Routes MCLK, BCLK and WS back to the speaker's I2S after another channel borrowed them (the /diag microphone test).
+void Radio_ReclaimPins();
