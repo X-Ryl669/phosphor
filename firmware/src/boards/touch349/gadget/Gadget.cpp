@@ -1086,9 +1086,16 @@ void Gadget_Tick(const DateTime &now)
 {
   settings::tick();
   hintTick();
+  {  // a device command the assistant asked for (tools run here, on the UI thread: some save to flash)
+    String n, a;
+    if (Assistant_TakeCommand(n, a)) Assistant_CommandDone(Gadget_Command(n, a));
+  }
   static Mode was = Mode::Info;  // the assistant works while its page is shown
   if (state.mode != was) {
-    if (was == Mode::Assistant) Assistant_Leave();
+    if (was == Mode::Assistant) {
+      Assistant_Leave();
+      AssistantFace_Close();
+    }
     if (state.mode == Mode::Assistant) Assistant_Enter();
     was = state.mode;
   }
@@ -1374,7 +1381,9 @@ void Gadget_Gesture(Gesture g, int x, int y)
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Radio: tapRadio(x, y); break;
-        case Mode::Assistant: Assistant_Tap(); break;
+        case Mode::Assistant:
+          if (!AssistantFace_Tap(x, y)) Assistant_Tap();
+          break;
         case Mode::Weather:  // the next days for 12 s; a second tap goes back
           forecast_until = forecast_until && (int32_t)(millis() - forecast_until) < 0 ? 0 : millis() + 12000;
           break;
@@ -1475,11 +1484,24 @@ String Gadget_Command(const String &name, const String &arg)
       timerStartPause();
     } else if (arg == "reset") {
       timerReset();
+    } else if (arg.startsWith("run")) {  // "run<seconds>": set and start at once
+      eggSet(arg.substring(3).toInt());
+      timerStartPause();
     } else if (arg.startsWith("+") || arg.startsWith("-")) {
       eggAddMinutes(arg.toInt());  // minutes
     } else if (arg.length()) {
       eggSet(arg.toInt());  // seconds
     }
+  } else if (name == "page") {  // a ring page by key (clock, radio, weather, ...)
+    bool found = false;
+    for (const PageInfo &p : PAGES) {
+      if (arg == p.key) {
+        state.mode = p.mode;
+        state.mode_until_ms = 0;
+        found = true;
+      }
+    }
+    if (!found) return "{\"error\":\"unknown page\"}";
   } else if (name == "theme") {
     // the whole look: vfd | c64 | amiga | atari (or 0..3), empty = next; "natural" / "themed" = scene colors
     if (arg == "natural" || arg == "themed") {

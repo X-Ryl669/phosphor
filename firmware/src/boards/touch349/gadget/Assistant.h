@@ -37,3 +37,8 @@ String Assistant_Said();       // the sentence being spoken
 String Assistant_Code();       // the activation code
 String Assistant_Error();
 String Assistant_Json();       // state for HTTP /cmd assistant
+
+// Device commands asked by the server (MCP tools): the UI loop takes them, runs Gadget_Command and hands the answer
+// back, so they run on the UI thread like the HTTP /cmd ones.
+bool Assistant_TakeCommand(String &name, String &arg);
+void Assistant_CommandDone(const String &result);

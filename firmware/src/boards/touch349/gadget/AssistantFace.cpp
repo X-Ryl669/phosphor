@@ -301,11 +301,122 @@ static void bot(const Box &va, AssistState s, uint32_t t, const BotStyle &st)
 
 static void flatPaint(const BotStyle &, int x, int y, int w, int h, uint16_t c, int) { rect(x, y, w, h, c); }
 
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tips and the guide
+
+struct GuidePage {
+  const char *k[3];     // category: en, tr, it
+  const char *l[3][3];  // three phrases, each en, tr, it
+};
+static const GuidePage GUIDE[] = {
+  { { "Radio", "Radyo", "Radio" },
+    { { "Play the radio", "Radyoyu aç", "Metti la radio" },
+      { "Play jazz radio", "Caz radyosu aç", "Metti radio jazz" },
+      { "Stop the radio", "Radyoyu kapat", "Spegni la radio" } } },
+  { { "Volume", "Ses", "Volume" },
+    { { "Volume to 30", "Sesi 30 yap", "Volume al 30" },
+      { "Turn it up a bit", "Sesi biraz aç", "Alza un po' il volume" },
+      { "What's the volume?", "Ses kaç?", "A che volume sei?" } } },
+  { { "Alarm", "Alarm", "Sveglia" },
+    { { "Wake me at 7:30", "Beni 7:30'da uyandır", "Svegliami alle 7:30" },
+      { "Turn off the alarm", "Alarmı kapat", "Spegni la sveglia" },
+      { "5 minute timer", "5 dakikalık zamanlayıcı", "Timer di 5 minuti" } } },
+  { { "Look", "Görünüm", "Aspetto" },
+    { { "Switch to Amiga theme", "Amiga temasına geç", "Passa al tema Amiga" },
+      { "Show me the weather", "Hava durumunu göster", "Fammi vedere il meteo" },
+      { "Show the aquarium", "Akvaryumu göster", "Metti l'acquario" } } },
+  { { "Questions", "Sorular", "Domande" },
+    { { "Weather tomorrow?", "Yarın hava nasıl?", "Che tempo fa domani?" },
+      { "Tell me a joke", "Bir fıkra anlat", "Raccontami una barzelletta" },
+      { "What's 12 times 7?", "12 kere 7 kaç?", "Quanto fa 12 per 7?" } } },
+};
+static const int GUIDE_N = sizeof(GUIDE) / sizeof(GUIDE[0]);
+// short enough for every theme's foot line (20 characters)
+static const char *const TIPS[][3] = {
+  { "Play jazz radio", "Caz radyosu aç", "Metti radio jazz" },
+  { "5 minute timer", "5 dakika sayaç", "Timer di 5 minuti" },
+  { "Volume to 30", "Sesi 30 yap", "Volume al 30" },
+  { "Switch to Amiga", "Amiga temasına geç", "Passa al tema Amiga" },
+  { "Wake me at 7", "Beni 7'de uyandır", "Svegliami alle 7" },
+  { "Weather tomorrow?", "Yarın hava nasıl?", "Che tempo fa domani?" },
+};
+
+static bool guide_open = false;
+static int guide_page = 0;
+static uint32_t guide_ms = 0;  // last touch in the guide
+
+static const char *K(const char *const v[3]) { return L(v[0], v[1], v[2]); }
+static String tip(uint32_t t)
+{
+  const char *const *v = TIPS[(t / 4000) % (sizeof(TIPS) / sizeof(TIPS[0]))];
+  return String("\"") + L(v[0], v[1], v[2]) + "\"";
+}
+static String phrase(int i) { return String("\"") + K(GUIDE[guide_page].l[i]) + "\""; }
+static const char *TRY() { return L("Try:", "Dene:", "Prova:"); }
+static const char *TURN() { return L("tap the sides to turn", "çevirmek için kenarlara dokun", "tocca i lati per sfogliare"); }
+
+static bool showsKey(AssistState s) { return s == AssistState::Ready; }
+
+bool AssistantFace_Tap(int x, int y)
+{
+  bool key = x >= 576 && y >= 124;
+  if (guide_open) {
+    guide_ms = millis();
+    if (key) guide_open = false;
+    else guide_page = (guide_page + (x < 320 ? GUIDE_N - 1 : 1)) % GUIDE_N;
+    return true;
+  }
+  if (key && showsKey(Assistant_State())) {
+    guide_open = true;
+    guide_page = 0;
+    guide_ms = millis();
+    return true;
+  }
+  return false;
+}
+
+void AssistantFace_Close() { guide_open = false; }
+
 // ---------------------------------------------------------------------------------------------------------------
 // VFD
 
+static void vfdKey(bool on)
+{
+  const int x = 598, y = 140;
+  uint16_t c = on ? K_HI : LIT;
+  rect(x - 1, y - 1, 34, 28, on ? K_GLOW : HALO);
+  rect(x, y, 32, 26, BG);
+  rect(x, y, 32, 2, c);
+  rect(x, y + 24, 32, 2, c);
+  rect(x, y, 2, 26, c);
+  rect(x + 30, y, 2, 26, c);
+  rect(x + 14, y + 6, 4, 3, c);  // a lower-case i: the dot-matrix font has capitals only
+  rect(x + 14, y + 11, 4, 9, c);
+}
+
+static void vfdGuide()
+{
+  clear(BG);
+  const Ink red = { K_HI, K_GLOW, NONE };
+  int x = 10;
+  for (int i = 0; i < GUIDE_N; i++) {
+    const char *k = K(GUIDE[i].k);
+    int e = text(k, x, 10, 2, 2, i == guide_page ? red : DIM_INK);
+    if (i == guide_page) rect(x, 28, e - x, 2, K_HI);
+    x = e + 22;
+  }
+  for (int i = 0; i < 3; i++) {
+    text(">", 14, 44 + i * 32, 3, 2, red);
+    text(phrase(i).c_str(), 40, 44 + i * 32, 3, 2, Ink{ LIT, HALO, NONE });
+  }
+  text((String("< ") + TURN() + " >").c_str(), 10, 152, 2, 2, DIM_INK);
+  vfdKey(true);
+}
+
 static void drawVfd(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
 {
+  if (guide_open) return vfdGuide();
   clear(BG);
   Box va = { 10, 8, 206, 156 };
   if (!use_bot) {
@@ -347,7 +458,13 @@ static void drawVfd(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
     text(line(c, 1).c_str(), X, 80, 3, 2, ink);
     if (s == AssistState::Listening && (t / 500) % 2) rect(e + 8, 44, 12, 21, K_HI);
   }
-  text(c.foot.c_str(), X, 152, 2, 2, DIM_INK);
+  if (showsKey(s) && !c.code.length()) {
+    int e = text(TRY(), X, 152, 2, 2, DIM_INK);
+    text(tip(t).c_str(), e + 12, 152, 2, 2, LIT_INK);
+    vfdKey(false);
+  } else {
+    text(c.foot.c_str(), X, 152, 2, 2, DIM_INK);
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -358,8 +475,32 @@ static const uint16_t C_BLACK = rgb(0, 0, 0), C_WHITE = rgb(255, 255, 255), C_RE
                       C_YELLOW = rgb(184, 199, 111), C_GREY = rgb(108, 108, 108), C_LGREY = rgb(149, 149, 149),
                       C_LBLUE = rgb(108, 94, 181);
 
+static void c64Key()  // a reversed key, as the C64 showed them
+{
+  rect(592, 134, 32, 24, C_LBLUE);
+  text("i", 600, 138, 2, 2, Ink{ C_BLUE });
+}
+
+static void c64Guide(uint32_t t)
+{
+  clear(C_BLUE);
+  setStyle({ &C64_FONT, false, false, false });
+  const int X = 20;
+  auto row = [&](const String &str, int r, uint16_t col) { return text(str.c_str(), X, 14 + r * 18, 2, 2, Ink{ col }); };
+  row(L("WHAT YOU CAN SAY", "NE DİYEBİLİRSİN", "COSA PUOI DIRMI"), 0, C_LBLUE);
+  String pg = String(K(GUIDE[guide_page].k)) + " " + (guide_page + 1) + "/" + GUIDE_N;
+  text(pg.c_str(), W - 22 - textWidth(pg.c_str(), 2), 14, 2, 2, Ink{ C_YELLOW });
+  row("LIST", 1, C_LBLUE);
+  for (int i = 0; i < 3; i++) row(String((i + 1) * 10) + " " + phrase(i), 2 + i, C_WHITE);
+  row("READY.", 6, C_LBLUE);
+  int e = row(L("< > TURN", "< > ÇEVİR", "< > SFOGLIA"), 7, C_LBLUE);
+  if ((t / 400) % 2 == 0) rect(e + 4, 14 + 7 * 18, 16, 16, C_LBLUE);
+  c64Key();
+}
+
 static void drawC64(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
 {
+  if (guide_open) return c64Guide(t);
   clear(C_BLUE);
   Box va = { 16, 14, 186, 144 };
   if (!use_bot) {
@@ -413,6 +554,11 @@ static void drawC64(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   if (s == AssistState::Speaking) row("READY.", 6, C_LBLUE);
   else if (s == AssistState::Listening || s == AssistState::Ready) cursor(e, 4);
   else row(c.foot, 6, C_LGREY);
+  if (showsKey(s)) {
+    row(L("TRY:", "DENE:", "PROVA:"), 6, C_LBLUE);
+    row(tip(t), 7, C_YELLOW);
+    c64Key();
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -430,8 +576,42 @@ static void bevel(int x, int y, int w, int h, bool inset)
   rect(x + w - 1, y, 1, h, inset ? A_WHITE : A_BLACK);
 }
 
+static void amigaButton(int x, int y, int w, int h, const char *label, bool on)  // a Workbench gadget; pressed = inset
+{
+  rect(x, y, w, h, on ? A_OR : A_BG);
+  bevel(x, y, w, h, on);
+  text(label, x + (w - textWidth(label, 2)) / 2, y + (h - 16) / 2, 2, 2, Ink{ on ? A_BLACK : A_WHITE });
+}
+
+static void amigaGuide()
+{
+  clear(A_BG);
+  setStyle({ &AMIGA_FONT, false, false, false });
+  rect(0, 0, W, 22, A_WHITE);
+  for (int y = 4; y < 19; y += 3) rect(280, y, 350, 1, A_BG);
+  rect(4, 3, 18, 16, A_BG);
+  rect(9, 8, 8, 6, A_WHITE);
+  text(L("What you can say", "Ne diyebilirsin", "Cosa puoi dirmi"), 30, 3, 2, 2, Ink{ A_BLACK });
+  int x = 8;
+  for (int i = 0; i < GUIDE_N; i++) {
+    const char *k = K(GUIDE[i].k);
+    int w = textWidth(k, 2) + 12;
+    amigaButton(x, 30, w, 26, k, i == guide_page);
+    x += w + 4;
+  }
+  for (int i = 0; i < 3; i++) {
+    rect(16, 74 + i * 26, 8, 8, A_OR);
+    bevel(16, 74 + i * 26, 8, 8, false);
+    text(phrase(i).c_str(), 36, 70 + i * 26, 2, 2, Ink{ A_BLACK });  // shadow
+    text(phrase(i).c_str(), 34, 68 + i * 26, 2, 2, Ink{ A_WHITE });
+  }
+  amigaButton(556, 140, 76, 26, L("Close", "Kapat", "Esci"), false);
+  text(TURN(), 16, 150, 2, 2, Ink{ A_BLACK });
+}
+
 static void drawAmiga(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
 {
+  if (guide_open) return amigaGuide();
   const uint16_t ORANGES[6] = { a12(15, 15, 6), a12(15, 13, 3), a12(15, 11, 1), a12(15, 9, 0), a12(15, 7, 0), a12(13, 5, 0) };
   clear(A_BG);
   setStyle({ &AMIGA_FONT, false, false, false });
@@ -496,7 +676,13 @@ static void drawAmiga(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   }
   text(line(c, 0).c_str(), X, 70, 2, 2, Ink{ A_WHITE });
   text(line(c, 1).c_str(), X, 94, 2, 2, Ink{ A_WHITE });
-  text(c.foot.c_str(), X, 144, 2, 2, Ink{ A_BLACK });
+  if (showsKey(s)) {
+    text(TRY(), X, 120, 2, 2, Ink{ A_BLACK });
+    text(tip(t).c_str(), X, 144, 2, 2, Ink{ A_BLACK });
+    amigaButton(596, 140, 36, 26, "i", false);
+  } else {
+    text(c.foot.c_str(), X, 144, 2, 2, Ink{ A_BLACK });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -505,10 +691,37 @@ static void drawAmiga(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
 static const uint16_t T_PF = rgb(24, 26, 80), T_WHITE = rgb(236, 236, 236), T_DIM = rgb(160, 160, 200),
                       T_OR = rgb(252, 188, 116), T_GREEN = rgb(92, 186, 92);
 
-static void drawAtari(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
+static const uint16_t T_PFC[4] = { rgb(184, 60, 60), rgb(212, 92, 92), rgb(252, 156, 92), rgb(252, 188, 116) };
+
+static void atariKey(bool on)  // a chunky block with an i cut out
+{
+  rect(596, 138, 32, 24, on ? T_OR : T_PF);
+  uint16_t c = on ? 0 : T_WHITE;
+  rect(608, 142, 8, 4, c);
+  rect(608, 148, 8, 10, c);
+}
+
+static void atariGuide()
 {
   clear(0);
-  static const uint16_t PF[4] = { rgb(184, 60, 60), rgb(212, 92, 92), rgb(252, 156, 92), rgb(252, 188, 116) };
+  for (int i = 0; i < 4; i++) {
+    rect(0, i * 2, W, 2, T_PFC[i]);
+    rect(0, H - 2 - i * 2, W, 2, T_PFC[i]);
+  }
+  setStyle({ &VFD_FONT, false, false, false });
+  text(K(GUIDE[guide_page].k), 16, 16, 3, 3, Ink{ T_OR });
+  for (int i = 0; i < GUIDE_N; i++) rect(W - 30 - (GUIDE_N - i) * 22, 20, 16, 14, i == guide_page ? T_GREEN : T_PF);  // the page, as score blocks
+  static const uint16_t BANDS[3] = { rgb(252, 252, 104), rgb(252, 156, 92), rgb(212, 92, 92) };
+  for (int i = 0; i < 3; i++) text(phrase(i).c_str(), 16, 52 + i * 28, 3, 3, Ink{ BANDS[i] });
+  text(L("< tap the sides >", "< kenarlara dokun >", "< tocca i lati >"), 16, 144, 2, 2, Ink{ T_DIM });
+  atariKey(true);
+}
+
+static void drawAtari(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
+{
+  if (guide_open) return atariGuide();
+  clear(0);
+  const uint16_t *PF = T_PFC;
   for (int i = 0; i < 4; i++) {
     rect(0, i * 2, W, 2, PF[i]);
     rect(0, H - 2 - i * 2, W, 2, PF[i]);
@@ -539,7 +752,12 @@ static void drawAtari(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   }
   text(line(c, 0).c_str(), X, 62, 3, 3, Ink{ T_WHITE });
   text(line(c, 1).c_str(), X, 92, 3, 3, Ink{ s == AssistState::Error ? rgb(212, 92, 92) : T_WHITE });
-  text(c.foot.c_str(), X, 144, 2, 2, Ink{ T_DIM });
+  if (showsKey(s)) {
+    text(tip(t).c_str(), X, 144, 2, 2, Ink{ T_GREEN });
+    atariKey(false);
+  } else {
+    text(c.foot.c_str(), X, 144, 2, 2, Ink{ T_DIM });
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -550,6 +768,8 @@ void AssistantFace_Draw(const char *hhmm)
   AssistState s = Assistant_State();
   uint32_t t = millis();
   bool use_bot = settings::assistBot();
+  // the guide is for the ready screen: talking (a hold works from the guide too) or 30 s untouched close it
+  if (guide_open && (s != AssistState::Ready || millis() - guide_ms > 30000)) guide_open = false;
   noClip();
   switch (theme::current()) {
     case theme::C64: drawC64(s, t, hhmm, use_bot); break;

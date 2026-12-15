@@ -239,12 +239,266 @@ static void sendHello()
   cJSON_AddStringToObject(o, "type", "hello");
   cJSON_AddNumberToObject(o, "version", 1);
   cJSON_AddStringToObject(o, "transport", "websocket");
+  cJSON_AddBoolToObject(cJSON_AddObjectToObject(o, "features"), "mcp", true);
   cJSON *ap = cJSON_AddObjectToObject(o, "audio_params");
   cJSON_AddStringToObject(ap, "format", "opus");
   cJSON_AddNumberToObject(ap, "sample_rate", MIC_RATE);
   cJSON_AddNumberToObject(ap, "channels", 1);
   cJSON_AddNumberToObject(ap, "frame_duration", FRAME_MS);
   sendJson(o);
+}
+
+
+// ---------------------------------------------------------------------------------------------------------------
+// Device commands (MCP tools, legacy 2024-11-05 flow: initialize, tools/list, tools/call)
+
+static SemaphoreHandle_t cmd_done_sem = nullptr;
+static volatile bool cmd_waiting = false;
+static String cmd_name, cmd_arg, cmd_result;
+// radio and page changes wait for the answer to end: the radio would stop the voice, a new page would leave this one
+static String later_name, later_arg;
+
+static String runCommand(const String &name, const String &arg)
+{
+  lock();
+  cmd_name = name;
+  cmd_arg = arg;
+  cmd_result = "";
+  unlock();
+  xSemaphoreTake(cmd_done_sem, 0);
+  cmd_waiting = true;
+  bool ok = xSemaphoreTake(cmd_done_sem, pdMS_TO_TICKS(2000)) == pdTRUE;
+  cmd_waiting = false;
+  return ok ? get(cmd_result) : String("{\"error\":\"busy\"}");
+}
+
+static void runLater(const char *name, const String &arg)
+{
+  later_name = name;
+  later_arg = arg;
+}
+
+static void runLaterNow()
+{
+  if (!later_name.length()) return;
+  String n = later_name, a = later_arg;
+  later_name = "";
+  runCommand(n, a);
+}
+
+static String lower(String s)
+{
+  s.toLowerCase();
+  return s;
+}
+
+// A station by (part of) its name or its group's name; -1 if none.
+static int findStation(const String &what)
+{
+  String w = lower(what);
+  w.trim();
+  if (!w.length()) return -1;
+  for (int i = 0; i < settings::stationCount(); i++)
+    if (lower(settings::station(i).name).indexOf(w) >= 0) return i;
+  for (int g = 0; g < settings::groupCount(); g++) {
+    if (lower(settings::group(g).name).indexOf(w) >= 0 || lower(settings::group(g).key) == w) {
+      for (int i = 0; i < settings::stationCount(); i++)
+        if (settings::station(i).group == g) return i;
+    }
+  }
+  return -1;
+}
+
+static String stationList()
+{
+  String s;
+  for (int i = 0; i < settings::stationCount(); i++) {
+    const RadioStation &st = settings::station(i);
+    if (s.length()) s += ", ";
+    s += st.name + " (" + settings::group(st.group).name + ")";
+  }
+  return s;
+}
+
+struct Tool {
+  const char *name, *desc, *schema;  // schema: the inputSchema properties and required, as JSON
+};
+static const Tool TOOLS[] = {
+  { "self.get_device_status",
+    "Current state of this desk gadget: theme, radio (on/off, station, song), speaker volume 0-100, alarm time and "
+    "whether it is on, countdown timer. Call it first to answer questions about the device or before changing a value "
+    "relative to the current one (e.g. louder).",
+    "{\"type\":\"object\",\"properties\":{}}" },
+  { "self.audio_speaker.set_volume", "Set the speaker volume (radio and voice), 0-100.",
+    "{\"type\":\"object\",\"properties\":{\"volume\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":100}},\"required\":[\"volume\"]}" },
+  { "self.radio.list_stations", "The internet radio stations of the device, each with its genre group.",
+    "{\"type\":\"object\",\"properties\":{}}" },
+  { "self.radio.play",
+    "Play the internet radio. station: (part of) a station name or a genre group from self.radio.list_stations; empty = "
+    "the last station. It starts when you have finished speaking.",
+    "{\"type\":\"object\",\"properties\":{\"station\":{\"type\":\"string\"}}}" },
+  { "self.radio.stop", "Stop the radio.", "{\"type\":\"object\",\"properties\":{}}" },
+  { "self.alarm.set", "Set the alarm clock to a time of day (24 h, HH:MM) and switch it on.",
+    "{\"type\":\"object\",\"properties\":{\"time\":{\"type\":\"string\",\"description\":\"HH:MM\"}},\"required\":[\"time\"]}" },
+  { "self.alarm.switch", "Switch the alarm on or off (keeps its time); also stops a ringing alarm when off.",
+    "{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"}},\"required\":[\"on\"]}" },
+  { "self.timer.start", "Start the countdown timer (up to 99 minutes); it beeps when done.",
+    "{\"type\":\"object\",\"properties\":{\"minutes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":99},\"seconds\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":59}}}" },
+  { "self.timer.stop", "Stop and reset the countdown timer.", "{\"type\":\"object\",\"properties\":{}}" },
+  { "self.screen.set_theme", "Change the look of the whole device: vfd (fluorescent display), c64, amiga or atari (2600).",
+    "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\",\"enum\":[\"vfd\",\"c64\",\"amiga\",\"atari\"]}},\"required\":[\"theme\"]}" },
+  { "self.screen.show_page",
+    "Show a page of the device when you have finished speaking: clock, radio, weather, timer, study (focus timer), "
+    "hourglass, aquarium, snow, fire (fireplace), sea (lighthouse), wave (ship), lava (lava lamp).",
+    "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"radio\",\"weather\",\"timer\",\"study\","
+    "\"hourglass\",\"aquarium\",\"snow\",\"fire\",\"sea\",\"wave\",\"lava\"]}},\"required\":[\"page\"]}" },
+};
+
+static const char *argStr(const cJSON *args, const char *key)
+{
+  const cJSON *v = cJSON_GetObjectItem(args, key);
+  return cJSON_IsString(v) ? v->valuestring : "";
+}
+static int argInt(const cJSON *args, const char *key, int def)
+{
+  const cJSON *v = cJSON_GetObjectItem(args, key);
+  return cJSON_IsNumber(v) ? v->valueint : def;
+}
+
+// Runs a tool; false = error (text says why).
+static bool callTool(const char *name, const cJSON *args, String &text)
+{
+  if (!strcmp(name, "self.get_device_status")) {
+    text = runCommand("state", "");
+  } else if (!strcmp(name, "self.audio_speaker.set_volume")) {
+    int v = constrain(argInt(args, "volume", -1), 0, 100);
+    runCommand("vol", String(v));
+    text = "volume " + String(v);
+  } else if (!strcmp(name, "self.radio.list_stations")) {
+    text = stationList();
+  } else if (!strcmp(name, "self.radio.play")) {
+    String what = argStr(args, "station");
+    int i = what.length() ? findStation(what) : Radio_Station();
+    if (i < 0) {
+      text = "no station matches '" + what + "'. Stations: " + stationList();
+      return false;
+    }
+    runLater("radio", String(i));
+    text = "playing " + settings::station(i).name + " after you finish speaking";
+  } else if (!strcmp(name, "self.radio.stop")) {
+    later_name = "";
+    runCommand("radio", "stop");
+    text = "radio stopped";
+  } else if (!strcmp(name, "self.alarm.set")) {
+    String t = argStr(args, "time");
+    int c = t.indexOf(':');
+    if (c < 1) {
+      text = "time must be HH:MM";
+      return false;
+    }
+    runCommand("alarm", t);
+    text = "alarm set to " + t + " and on";
+  } else if (!strcmp(name, "self.alarm.switch")) {
+    const cJSON *on = cJSON_GetObjectItem(args, "on");
+    bool b = cJSON_IsTrue(on);
+    if (!b) runCommand("alarm", "stop");
+    runCommand("alarm", b ? "on" : "off");
+    text = b ? "alarm on" : "alarm off";
+  } else if (!strcmp(name, "self.timer.start")) {
+    int secs = argInt(args, "minutes", 0) * 60 + argInt(args, "seconds", 0);
+    if (secs <= 0) {
+      text = "give minutes or seconds";
+      return false;
+    }
+    runCommand("timer", "run" + String(secs));
+    text = "timer started: " + String(secs / 60) + " min " + String(secs % 60) + " s";
+  } else if (!strcmp(name, "self.timer.stop")) {
+    runCommand("timer", "reset");
+    text = "timer stopped";
+  } else if (!strcmp(name, "self.screen.set_theme")) {
+    String t = argStr(args, "theme");
+    runCommand("theme", t);
+    text = "theme " + t;
+  } else if (!strcmp(name, "self.screen.show_page")) {
+    runLater("page", argStr(args, "page"));
+    text = String("showing ") + argStr(args, "page") + " after you finish speaking";
+  } else {
+    text = String("unknown tool ") + name;
+    return false;
+  }
+  return true;
+}
+
+static void mcpReply(const cJSON *id, cJSON *result, int err_code = 0, const char *err_msg = nullptr)
+{
+  cJSON *o = cJSON_CreateObject();
+  cJSON_AddStringToObject(o, "session_id", session_id.c_str());
+  cJSON_AddStringToObject(o, "type", "mcp");
+  cJSON *p = cJSON_AddObjectToObject(o, "payload");
+  cJSON_AddStringToObject(p, "jsonrpc", "2.0");
+  cJSON_AddItemToObject(p, "id", cJSON_Duplicate(id, true));
+  if (err_code) {
+    cJSON *e = cJSON_AddObjectToObject(p, "error");
+    cJSON_AddNumberToObject(e, "code", err_code);
+    cJSON_AddStringToObject(e, "message", err_msg ? err_msg : "error");
+    if (result) cJSON_Delete(result);
+  } else {
+    cJSON_AddItemToObject(p, "result", result);
+  }
+  sendJson(o);
+}
+
+static void onMcp(const cJSON *payload)
+{
+  const cJSON *id = cJSON_GetObjectItem(payload, "id");
+  const cJSON *m = cJSON_GetObjectItem(payload, "method");
+  if (!id || !cJSON_IsString(m)) return;  // a notification or a reply: nothing to answer
+  const char *method = m->valuestring;
+  const cJSON *params = cJSON_GetObjectItem(payload, "params");
+  if (!strcmp(method, "initialize")) {
+    cJSON *r = cJSON_CreateObject();
+    cJSON_AddStringToObject(r, "protocolVersion", "2024-11-05");
+    cJSON_AddObjectToObject(cJSON_AddObjectToObject(r, "capabilities"), "tools");
+    cJSON *si = cJSON_AddObjectToObject(r, "serverInfo");
+    cJSON_AddStringToObject(si, "name", "phosphor");
+    cJSON_AddStringToObject(si, "version", FW_VERSION);
+    mcpReply(id, r);
+  } else if (!strcmp(method, "tools/list")) {
+    cJSON *r = cJSON_CreateObject();
+    cJSON *arr = cJSON_AddArrayToObject(r, "tools");
+    for (const Tool &t : TOOLS) {
+      cJSON *x = cJSON_CreateObject();
+      cJSON_AddStringToObject(x, "name", t.name);
+      cJSON_AddStringToObject(x, "description", t.desc);
+      cJSON_AddItemToObject(x, "inputSchema", cJSON_Parse(t.schema));
+      cJSON_AddItemToArray(arr, x);
+    }
+    mcpReply(id, r);
+  } else if (!strcmp(method, "tools/call")) {
+    const cJSON *n = cJSON_GetObjectItem(params, "name");
+    const cJSON *args = cJSON_GetObjectItem(params, "arguments");
+    if (!cJSON_IsString(n)) {
+      mcpReply(id, nullptr, -32602, "missing tool name");
+      return;
+    }
+    String text;
+    bool ok = callTool(n->valuestring, args, text);
+    Serial.printf("assistant: tool %s -> %s\n", n->valuestring, text.c_str());
+    if (!ok && text.startsWith("unknown tool")) {
+      mcpReply(id, nullptr, -32601, text.c_str());
+      return;
+    }
+    cJSON *r = cJSON_CreateObject();
+    cJSON *content = cJSON_AddArrayToObject(r, "content");
+    cJSON *c = cJSON_CreateObject();
+    cJSON_AddStringToObject(c, "type", "text");
+    cJSON_AddStringToObject(c, "text", text.c_str());
+    cJSON_AddItemToArray(content, c);
+    cJSON_AddBoolToObject(r, "isError", !ok);
+    mcpReply(id, r);
+  } else {
+    mcpReply(id, nullptr, -32601, "method not found");  // server/discover included: we speak the 2024-11-05 flow
+  }
 }
 
 static void speakEnd()
@@ -265,6 +519,9 @@ static void onText(const char *txt)
     session = true;
     connecting = false;
     ws_fails = 0;
+  } else if (!strcmp(type, "mcp")) {
+    const cJSON *p = cJSON_GetObjectItem(o, "payload");
+    if (cJSON_IsObject(p)) onMcp(p);
   } else if (!strcmp(type, "stt")) {
     const cJSON *x = cJSON_GetObjectItem(o, "text");
     if (cJSON_IsString(x)) put(heard, x->valuestring);
@@ -285,6 +542,7 @@ static void onText(const char *txt)
       if (st == AssistState::Speaking) {
         speakEnd();
         setState(AssistState::Ready);
+        runLaterNow();
       }
       drop_audio = false;
     }
@@ -513,6 +771,7 @@ static void assistTask(void *)
       speakEnd();
       setState(AssistState::Ready);
     }
+    if (later_name.length() && st == AssistState::Ready) runLaterNow();
     // close the connection a while after the page was left
     if (ws_wanted && !active && st == AssistState::Ready && millis() - left_ms > AWAY_CLOSE_MS) wsClose();
     bool busy = st == AssistState::Listening || st == AssistState::Speaking || connecting;
@@ -527,6 +786,7 @@ static void assistTask(void *)
 void Assistant_Begin()
 {
   mx = xSemaphoreCreateMutex();
+  cmd_done_sem = xSemaphoreCreateBinary();
   Preferences prefs;
   prefs.begin("assist", false);
   client_id = prefs.getString("uuid", "");
@@ -604,4 +864,24 @@ String Assistant_Json()
   return out;
 }
 
+#endif
+
+#ifdef BOARD_TOUCH349
+bool Assistant_TakeCommand(String &name, String &arg)
+{
+  if (!cmd_waiting || !mx) return false;
+  lock();
+  bool have = cmd_name.length() > 0;
+  name = cmd_name;
+  arg = cmd_arg;
+  cmd_name = "";
+  unlock();
+  return have;
+}
+
+void Assistant_CommandDone(const String &result)
+{
+  put(cmd_result, result);
+  xSemaphoreGive(cmd_done_sem);
+}
 #endif
