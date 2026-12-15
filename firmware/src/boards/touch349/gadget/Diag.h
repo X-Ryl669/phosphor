@@ -7,4 +7,5 @@
 #include "../../../hw/i2c_bsp.h"
 
 void Diag_Begin(I2cMasterBus *bus);
-String Diag_Report(bool mic_test, int mic_ms);
+// opus_complexity >= 0 also times an Opus encode/decode run (16 kHz, 60 ms frames), its stack in PSRAM or internal RAM.
+String Diag_Report(bool mic_test, int mic_ms, int opus_complexity = -1, bool opus_psram = true);
