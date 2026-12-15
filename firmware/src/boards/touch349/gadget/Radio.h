@@ -53,3 +53,10 @@ void Radio_Beep(int hz, int ms, int count = 1, int gap_ms = 120);
 
 // Routes MCLK, BCLK and WS back to the speaker's I2S after another channel borrowed them (the /diag microphone test).
 void Radio_ReclaimPins();
+
+// The assistant's voice: Begin stops the stream and keeps the amplifier on; Write plays mono 48 kHz samples at the
+// current volume (blocks while the DMA is full); End flushes and gives the speaker back to the radio and beeps.
+bool Radio_PcmBegin();
+void Radio_PcmWrite(const int16_t *mono, int n);
+void Radio_PcmEnd();
+bool Radio_PcmActive();

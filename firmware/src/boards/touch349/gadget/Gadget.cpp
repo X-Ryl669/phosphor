@@ -20,6 +20,9 @@
 #include "Snowglobe.h"
 #include "Radio.h"
 #include "Diag.h"
+#include "Mic.h"
+#include "Assistant.h"
+#include "AssistantFace.h"
 #include "RadioFace.h"
 #include "Settings.h"
 #include "SettingsUi.h"
@@ -47,6 +50,7 @@ struct PageInfo {
 static const PageInfo PAGES[] = {
   { Mode::Clock, "clock", "CLOCK", "SAAT", "OROLOGIO", false },
   { Mode::Radio, "radio", "RADIO", "RADYO", "RADIO", true },
+  { Mode::Assistant, "assistant", "ASSISTANT", "ASİSTAN", "ASSISTENTE", true },
   { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", "METEO", true },
   { Mode::Timer, "timer", "TIMER", "SAYAÇ", "TIMER", true },
   { Mode::Study, "study", "FOCUS", "ODAK", "FOCUS", true },
@@ -131,6 +135,7 @@ struct Hint {
 static const Hint HINTS[] = {
   { Mode::Clock, "TAP THE BELL: ALARM ON/OFF", "ZİLE DOKUN: ALARM AÇ/KAPA", "TOCCA LA CAMPANA: SVEGLIA ON/OFF" },
   { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR", "TOCCA: SUONA / FERMA" },
+  { Mode::Assistant, "HOLD TO TALK", "KONUŞMAK İÇİN BASILI TUT", "TIENI PREMUTO PER PARLARE" },
   { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA", "SCORRI SX/DX: ALTRA PAGINA" },
   { Mode::Timer, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA" },
   { Mode::Study, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA" },
@@ -952,6 +957,8 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
   egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
   Diag_Begin(bus);
+  Mic_Begin(bus);
+  Assistant_Begin();
   Radio_SetVolume(prefs.getUChar("volume", 30));
   int st = prefs.getUChar("st2", 6);
   if (st < settings::stationCount()) {
@@ -1079,6 +1086,12 @@ void Gadget_Tick(const DateTime &now)
 {
   settings::tick();
   hintTick();
+  static Mode was = Mode::Info;  // the assistant works while its page is shown
+  if (state.mode != was) {
+    if (was == Mode::Assistant) Assistant_Leave();
+    if (state.mode == Mode::Assistant) Assistant_Enter();
+    was = state.mode;
+  }
   dimTick(now);
   SettingsUi_Tick();
   autoPage();
@@ -1113,7 +1126,8 @@ bool Gadget_Draws(Mode m)
 {
   return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
          m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
-         m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App;
+         m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App ||
+         m == Mode::Assistant;
 }
 
 void Gadget_Render(const DateTime &now)
@@ -1121,6 +1135,7 @@ void Gadget_Render(const DateTime &now)
   switch (state.mode) {
     case Mode::Clock: drawClock(now); break;
     case Mode::Radio: drawRadio(now); break;
+    case Mode::Assistant: AssistantFace_Draw(hhmm(now).c_str()); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Timer: drawTimer(); break;
     case Mode::Aquarium: {
@@ -1172,6 +1187,7 @@ static uint32_t frameMsBase(Mode m)
   switch (m) {
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
     case Mode::Radio: return 50;
+    case Mode::Assistant: return 50;
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;
     case Mode::Snow:
@@ -1279,6 +1295,11 @@ bool Gadget_TouchDown(int x, int y)
   return true;
 }
 
+void Gadget_TouchUp()
+{
+  if (state.mode == Mode::Assistant) Assistant_PressEnd();  // push to talk: letting go sends
+}
+
 void Gadget_Gesture(Gesture g, int x, int y)
 {
   last_touch_ms = millis();
@@ -1343,6 +1364,8 @@ void Gadget_Gesture(Gesture g, int x, int y)
         Wave_Hold();
       } else if (state.mode == Mode::Radio) {
         RadioFace_Hold(x, y);
+      } else if (state.mode == Mode::Assistant) {
+        Assistant_PressStart();
       } else if (state.mode == Mode::Settings) {
         SettingsUi_Hold();
       }
@@ -1351,6 +1374,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Radio: tapRadio(x, y); break;
+        case Mode::Assistant: Assistant_Tap(); break;
         case Mode::Weather:  // the next days for 12 s; a second tap goes back
           forecast_until = forecast_until && (int32_t)(millis() - forecast_until) < 0 ? 0 : millis() + 12000;
           break;
@@ -1385,6 +1409,12 @@ String Gadget_Command(const String &name, const String &arg)
       prefs.putUInt("hints2", 0);
     }
     return "{\"hints_seen\":" + String(hints_seen) + "}";
+  }
+  if (name == "assist") {  // press | release | tap (push to talk without a finger); answers the assistant state
+    if (arg == "press") Assistant_PressStart();
+    else if (arg == "release") Assistant_PressEnd();
+    else if (arg == "tap") Assistant_Tap();
+    return Assistant_Json();
   }
   if (name == "touch") {  // "tap,x,y" or "hold,x,y" in screen pixels: a gesture without a finger (screenshots, tests)
     int c1 = arg.indexOf(','), c2 = arg.indexOf(',', c1 + 1);

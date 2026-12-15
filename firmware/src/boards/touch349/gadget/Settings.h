@@ -15,6 +15,8 @@
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
+//   assist=kitt             assistant look: kitt (voice box and scanner) | bot (a face)
+//   ota=https://api.tenclass.net/xiaozhi/ota/   assistant server (xiaozhi OTA address; an open-source server's works too)
 
 #include <Arduino.h>
 
@@ -60,6 +62,11 @@ float lon();
 int focusMin();
 int shortMin();
 int longMin();
+
+// Voice assistant (xiaozhi protocol).
+#define ASSIST_DEFAULT_OTA "https://api.tenclass.net/xiaozhi/ota/"
+bool assistBot();
+String assistOta();
 
 int groupCount();
 const RadioGroup &group(int i);

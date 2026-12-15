@@ -631,6 +631,7 @@ void Touch349Board::trackGesture(bool down, int x, int y, uint32_t now_ms)
     }
   } else if (touching_) {
     Apps_Touch(false, touch_x_, touch_y_);
+    Gadget_TouchUp();
     int dx = touch_x_ - touch_x0_, dy = touch_y_ - touch_y0_;
     if (long_sent_ || down_used_) {
       // already acted (the hold, or the app at touch-down)

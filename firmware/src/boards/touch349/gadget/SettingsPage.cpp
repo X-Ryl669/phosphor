@@ -104,6 +104,15 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
   </section>
 
   <section>
+    <h2 id="t-assist">Assistant</h2>
+    <div class="shrink" style="margin-bottom:14px"><label id="t-assist-look">Look</label>
+      <div class="seg" id="assist"><button data-v="kitt">KITT</button><button data-v="bot">Bot</button></div></div>
+    <label id="t-ota">Server (xiaozhi OTA address)</label>
+    <div class="row"><input id="ota" type="url" placeholder="https://api.tenclass.net/xiaozhi/ota/"><button class="shrink" id="ota-def">xiaozhi.me</button></div>
+    <p class="hint" id="t-ota-hint">The first time, the device shows a 6-digit code: add it at xiaozhi.me (or on your own server) to link the device. An open-source xiaozhi server works too: put its OTA address here.</p>
+  </section>
+
+  <section>
     <h2 id="t-pomo">Focus timer (minutes)</h2>
     <div class="grid3">
       <div><label id="t-focus">Focus</label><input id="focus" type="number" min="1" max="180"></div>
@@ -149,13 +158,14 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', assist: 'kitt', ota: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
 
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
   't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
+  't-assist': 'Asistan', 't-assist-look': 'Görünüm', 't-ota': 'Sunucu (xiaozhi OTA adresi)', 't-ota-hint': 'İlk seferde cihaz 6 haneli bir kod gösterir: cihazı bağlamak için xiaozhi.me’de (ya da kendi sunucunda) gir. Açık kaynak bir xiaozhi sunucusu da olur: OTA adresini buraya yaz.',
   't-st-name': 'Ad (16 harf)', 't-into': 'Eklenecek grup', 't-codec': 'Cihaz sadece MP3 ve AAC yayınları çalar. ? işaretli istasyonlar biçimini bildirmiyor: önce deneyin.'
 };
 const IT = {
@@ -163,6 +173,7 @@ const IT = {
   't-disp': 'Schermo', 't-lang': 'Lingua', 't-clock': 'Orologio', 't-unit': 'Temperatura', 't-night': 'Notturno (schermo al 15%)', 't-pages': 'Pagine', 't-pages-hint': 'Le pagine che scorri sul dispositivo. Togli la spunta a quelle che non vuoi; l’orologio e questa pagina di impostazioni restano sempre.', 't-pomo': 'Timer focus (minuti)', 't-focus': 'Focus',
   't-short': 'Pausa breve', 't-long': 'Pausa lunga', 't-radio': 'Radio',
   't-radio-hint': 'Ogni gruppo è un pulsante nella schermata radio (fino a 7). Toccando di nuovo un pulsante passi alla stazione successiva del gruppo.',
+  't-assist': 'Assistente', 't-assist-look': 'Aspetto', 't-ota': 'Server (indirizzo OTA di xiaozhi)', 't-ota-hint': 'La prima volta il dispositivo mostra un codice di 6 cifre: inseriscilo su xiaozhi.me (o sul tuo server) per collegarlo. Va bene anche un server xiaozhi open source: scrivi qui il suo indirizzo OTA.',
   't-st-name': 'Nome (16 lettere)', 't-into': 'Aggiungi al gruppo', 't-codec': 'Il dispositivo riproduce solo stream MP3 e AAC. Le stazioni con ? non dichiarano il formato: provale prima.'
 };
 const EN = {};
@@ -192,7 +203,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\nassist=${S.assist || 'kitt'}\nota=${$('#ota').value.trim() || 'https://api.tenclass.net/xiaozhi/ota/'}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;
@@ -223,6 +234,8 @@ function render() {
   seg('h24', String(S.h24), v => { S.h24 = v; render(); dirty(); });
   seg('unit', S.unit || 'c', v => { S.unit = v; render(); dirty(); });
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
+  seg('assist', S.assist || 'kitt', v => { S.assist = v; render(); dirty(); });
+  if (document.activeElement !== $('#ota')) $('#ota').value = S.ota || '';
   renderPages();
   texts();
   const box = $('#groups'); box.innerHTML = '';
@@ -253,7 +266,7 @@ function render() {
   $('#add-group').disabled = S.groups.length >= 7;
   fillGroupSelect();
 }
-const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 1], ['radio', 'Radio', 'Radyo', 'Radio'], ['weather', 'Weather', 'Hava durumu', 'Meteo'],
+const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 1], ['radio', 'Radio', 'Radyo', 'Radio'], ['assistant', 'Assistant', 'Asistan', 'Assistente'], ['weather', 'Weather', 'Hava durumu', 'Meteo'],
   ['timer', 'Timer', 'Sayaç', 'Timer'], ['study', 'Focus', 'Odak', 'Focus'], ['hourglass', 'Hourglass', 'Kum saati', 'Clessidra'],
   ['aquarium', 'Fish tank', 'Akvaryum', 'Acquario'], ['snow', 'Snow', 'Kar', 'Neve'], ['fire', 'Fireplace', 'Şömine', 'Camino'],
   ['sea', 'Lighthouse', 'Fener', 'Faro'], ['wave', 'Ship', 'Gemi', 'Nave'], ['lava', 'Lava lamp', 'Lav lambası', 'Lampada lava'],
@@ -360,6 +373,8 @@ $('#st-add').onclick = () => {
 };
 $('#add-group').onclick = () => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
 ['focus', 'short', 'long'].forEach(id => $('#' + id).oninput = dirty);
+$('#ota').oninput = () => { S.ota = $('#ota').value; dirty(); };
+$('#ota-def').onclick = () => { S.ota = $('#ota').value = 'https://api.tenclass.net/xiaozhi/ota/'; dirty(); };
 
 $('#export').onclick = () => {
   const a = document.createElement('a');

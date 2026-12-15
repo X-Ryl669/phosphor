@@ -1,0 +1,39 @@
+#pragma once
+
+// Voice assistant over the xiaozhi protocol (xiaozhi.me by default, or an open-source server set in the settings):
+// the OTA address hands out the WebSocket and its token, or a 6-digit code that links the device to an account first.
+// Push to talk, half duplex: while the finger holds the page the mic records 16 kHz Opus frames to the server; then
+// the speaker plays the answer (Opus, decoded at 48 kHz) and the page shows what was heard and what is said.
+// Everything slow runs in the assistant's own task; these calls only set flags and read the state.
+
+#include <Arduino.h>
+
+enum class AssistState : uint8_t {
+  Off,         // not started yet (no page visit since boot)
+  Checking,    // asking the OTA address for the connection
+  Activate,    // waiting for the code to be entered at the server
+  Ready,       // hold to talk
+  Listening,   // finger down: recording
+  Thinking,    // finger up: waiting for the answer
+  Speaking,    // playing the answer
+  Error,       // see Assistant_Error(); a tap retries
+};
+
+void Assistant_Begin();  // main thread, once: the device's client id
+// The page is shown / left: the first visit starts the work; leaving stops the mic and the voice.
+void Assistant_Enter();
+void Assistant_Leave();
+// Push to talk (long press on the page, then release) and a tap (stops the answer, or retries after an error).
+void Assistant_PressStart();
+void Assistant_PressEnd();
+void Assistant_Tap();
+
+AssistState Assistant_State();
+uint32_t Assistant_StateMs();  // millis() when the state began
+float Assistant_Level();       // 0..1, loudness of the mic while listening, of the voice while speaking
+bool Assistant_Connecting();   // listening, but the server has not answered yet
+String Assistant_Heard();      // what the server understood (stt)
+String Assistant_Said();       // the sentence being spoken
+String Assistant_Code();       // the activation code
+String Assistant_Error();
+String Assistant_Json();       // state for HTTP /cmd assistant

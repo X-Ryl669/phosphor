@@ -21,6 +21,7 @@ static i2c_master_dev_handle_t codec = nullptr;
 static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
+static volatile bool pcm_mode = false;  // the assistant's voice owns the speaker (Radio_PcmBegin)
 
 static volatile bool cmd_pending = false;
 static volatile bool want_on = false;
@@ -441,6 +442,15 @@ static void radioTask(void *)
         }
       }
     }
+    if (pcm_mode) {  // the assistant writes the samples itself; keep the amplifier on
+      if (!amp_on) {
+        amp(true);
+        amp_on = true;
+      }
+      last_sound_ms = millis();
+      delay(15);
+      continue;
+    }
     if (beepActive() && !audio->isRunning()) {
       if (!amp_on) {
         amp(true);
@@ -619,4 +629,50 @@ void Radio_Trace(int8_t out[RADIO_TRACE])
   for (int i = 0; i < RADIO_TRACE; i++) out[i] = live ? trace_out[i] : 0;
 }
 
+#endif
+
+#ifdef BOARD_TOUCH349
+// ---------- raw PCM for the assistant ----------
+
+bool Radio_PcmBegin()
+{
+  if (!ready) return false;
+  if (want_on || rstate != RadioState::Off) {
+    Radio_Stop();
+    for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
+  }
+  pcm_mode = true;
+  for (int i = 0; i < 10; i++) delay(5);  // the radio task switches the amplifier on
+  return true;
+}
+
+void Radio_PcmWrite(const int16_t *mono, int n)
+{
+  if (!pcm_mode || !audio) return;
+  static int16_t st[480 * 2];
+  int v = volume_pct;
+  int32_t k = v * v * 32768 / 10000;  // a square law, like the stream's volume steps
+  while (n > 0) {
+    int m = min(n, 480);
+    for (int i = 0; i < m; i++) {
+      int16_t s = (int16_t)((mono[i] * k) >> 15);
+      st[i * 2] = st[i * 2 + 1] = s;
+    }
+    size_t written = 0;
+    i2s_channel_write(audio->getTxHandle(), st, m * 4, &written, 200);
+    mono += m;
+    n -= m;
+  }
+}
+
+void Radio_PcmEnd()
+{
+  if (!pcm_mode) return;
+  static int16_t zero[480 * 2] = {};
+  size_t written = 0;
+  for (int i = 0; i < 4; i++) i2s_channel_write(audio->getTxHandle(), zero, sizeof(zero), &written, 100);  // flush the DMA
+  pcm_mode = false;
+}
+
+bool Radio_PcmActive() { return pcm_mode; }
 #endif
