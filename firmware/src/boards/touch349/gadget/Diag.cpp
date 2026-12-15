@@ -117,12 +117,22 @@ static bool adcBegin(uint8_t addr, String &note)
   ok &= adcWrite(0x4C, 0x00);  // MIC3/4 powered
   ok &= adcWrite(0x06, 0x00);  // out of power down
   ok &= adcWrite(0x01, 0x00);  // all clocks on
+  ok &= adcWrite(0x00, 0x71);  // release the state machine (the driver's last step)
+  ok &= adcWrite(0x00, 0x41);
   uint8_t id1 = 0, id2 = 0;
   adcRead(0x3D, id1);
   adcRead(0x3E, id2);
   char s[48];
   snprintf(s, sizeof(s), "chip id 0x%02X%02X", id1, id2);
   note = s;
+  note += ", regs";
+  static const uint8_t dump[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x11, 0x12, 0x14, 0x15, 0x40, 0x41, 0x43, 0x44, 0x4B, 0x4C };
+  for (uint8_t r : dump) {
+    uint8_t v = 0;
+    adcRead(r, v);
+    snprintf(s, sizeof(s), " %02X=%02X", r, v);
+    note += s;
+  }
   if (!ok) note += ", some writes failed";
   return ok;
 }
