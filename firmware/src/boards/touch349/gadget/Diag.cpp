@@ -86,6 +86,11 @@ static String micJson(int addr, int ms)
   if (!Mic_Start(30, &note)) return "\"mic\":{\"error\":\"" + note + "\"}";
   Level left, right;
   uint32_t frames = 0, zero_frames = 0;
+  // MIC1 against MIC2: correlation at lags of -LAG..LAG samples (one sample = 21 mm of sound at 16 kHz). A snap at
+  // one end of the board gives the delay, so the spacing; the correlation says how alike the two mics hear the room.
+  static constexpr int LAG = 8;
+  double xc[2 * LAG + 1] = {}, el = 0, er = 0;
+  int16_t hist_l[LAG + 1] = {}, hist_r[LAG + 1] = {};  // the last LAG+1 samples of each
   static int16_t buf[256 * 2];
   uint32_t t0 = millis(), settle = 150;  // skip the ADC's start-up
   while (millis() - t0 < (uint32_t)ms + settle) {
@@ -94,6 +99,18 @@ static String micJson(int addr, int ms)
     for (int i = 0; i < got; i++) {
       left.add(buf[i * 2]);
       right.add(buf[i * 2 + 1]);
+      memmove(hist_l + 1, hist_l, LAG * sizeof(int16_t));
+      memmove(hist_r + 1, hist_r, LAG * sizeof(int16_t));
+      hist_l[0] = buf[i * 2];
+      hist_r[0] = buf[i * 2 + 1];
+      // lag k > 0: MIC2 hears it k samples after MIC1, i.e. L[n-k] with R[n]
+      xc[LAG] += (double)hist_l[0] * hist_r[0];
+      for (int k = 1; k <= LAG; k++) {
+        xc[LAG + k] += (double)hist_l[k] * hist_r[0];
+        xc[LAG - k] += (double)hist_l[0] * hist_r[k];
+      }
+      el += (double)buf[i * 2] * buf[i * 2];
+      er += (double)buf[i * 2 + 1] * buf[i * 2 + 1];
       if (!buf[i * 2] && !buf[i * 2 + 1]) zero_frames++;
       frames++;
     }
@@ -102,8 +119,17 @@ static String micJson(int addr, int ms)
   String s = "\"mic\":{\"addr\":\"0x" + String(addr, HEX) + "\",\"note\":\"" + note + "\"";
   s += ",\"rate\":" + String(MIC_RATE) + ",\"ms\":" + String(ms) + ",\"frames\":" + String(frames) +
        ",\"zero_frames\":" + String(zero_frames) + "," + left.json("left_mic1", frames) + "," +
-       right.json("right_mic2", frames) + "}";
-  return s;
+       right.json("right_mic2", frames);
+  double norm = sqrt(el * er);
+  int best = 0;
+  for (int k = -LAG; k <= LAG; k++)
+    if (fabs(xc[LAG + k]) > fabs(xc[LAG + best])) best = k;
+  char c[96];
+  snprintf(c, sizeof(c), ",\"corr0\":%.3f,\"best_lag\":%d,\"corr_best\":%.3f,\"lags\":[", norm > 0 ? xc[LAG] / norm : 0.0,
+           best, norm > 0 ? xc[LAG + best] / norm : 0.0);
+  s += c;
+  for (int k = -LAG; k <= LAG; k++) s += String(norm > 0 ? xc[LAG + k] / norm : 0.0, 2) + (k < LAG ? "," : "]");
+  return s + "}";
 }
 
 // ---------------------------------------------------------------------------------------------------------------
