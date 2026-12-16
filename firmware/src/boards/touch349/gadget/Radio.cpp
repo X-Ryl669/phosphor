@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Radio.h"
+#include "Mic.h"
 #include <Audio.h>
 #include <math.h>
 
@@ -21,6 +22,31 @@ static i2c_master_dev_handle_t codec = nullptr;
 static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
+static volatile bool i2s_lent = false;  // I2S0 handed to the duplex (Radio_I2sRelease) and not given back yet
+static void (*mem_helper)() = nullptr;  // asks the assistant to close its connection (its TLS holds ~47 KB)
+
+// The channel back from the duplex, made only when a sound needs it: its 32 KB of DMA buffers would otherwise sit
+// in internal RAM next to the assistant's TLS. Short of memory, the assistant is asked to close its connection.
+static bool ensureTx()
+{
+  if (!audio) return false;
+  if (audio->getTxHandle()) return true;
+  if (i2s_lent) Mic_DuplexStop();
+  i2s_lent = false;
+  for (int i = 0; i < 15; i++) {
+    if (audio->reclaimI2S()) {
+      Serial.printf("radio: I2S0 back, internal free %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+      return true;
+    }
+    if (i == 0 && mem_helper) mem_helper();
+    delay(100);
+  }
+  Serial.println("radio: I2S0 not free (no DMA memory)");
+  return false;
+}
+
+void Radio_SetMemoryHelper(void (*fn)()) { mem_helper = fn; }
+static volatile bool pcm_mode = false;  // the assistant's voice owns the speaker (Radio_PcmBegin)
 
 static volatile bool cmd_pending = false;
 static volatile bool want_on = false;
@@ -388,11 +414,20 @@ static void applyVolume()
 static void connect(int idx)
 {
   if (idx >= 0) station = idx;
+  if (!ensureTx()) {  // the duplex had it, and there is no memory for it now
+    rstate = RadioState::Failed;
+    return;
+  }
   rstate = RadioState::Connecting;
   xSemaphoreTake(title_mx, portMAX_DELAY);
   title[0] = 0;
   xSemaphoreGive(title_mx);
   amp(true);
+#if CORE_DEBUG_LEVEL >= 3
+  Serial.printf("radio: connect, internal free=%u largest=%u\n",
+                heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
+                heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+#endif
   audio->connecttohost(url_cur);
 }
 
@@ -436,7 +471,16 @@ static void radioTask(void *)
         }
       }
     }
-    if (beepActive() && !audio->isRunning()) {
+    if (pcm_mode) {  // the assistant writes the samples itself; keep the amplifier on
+      if (!amp_on) {
+        amp(true);
+        amp_on = true;
+      }
+      last_sound_ms = millis();
+      delay(15);
+      continue;
+    }
+    if (beepActive() && !audio->isRunning() && ensureTx()) {
       if (!amp_on) {
         amp(true);
         amp_on = true;
@@ -467,13 +511,18 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
     Serial.println("radio: ES8311 not answering");
   }
   Audio::audio_info_callback = [](Audio::msg_t m) {
+    if (m.e == Audio::evt_log && m.msg) Serial.printf("radio: %s\n", m.msg);
+#if CORE_DEBUG_LEVEL >= 3
+    if (m.e == Audio::evt_info && m.msg) Serial.printf("radio: %s\n", m.msg);
+#endif
     if (m.e == Audio::evt_streamtitle && m.msg) {
       xSemaphoreTake(title_mx, portMAX_DELAY);
       strlcpy(title, m.msg, sizeof(title));
       xSemaphoreGive(title_mx);
     }
   };
-  audio = new Audio();
+  // This board only plays audio. RX alone would reserve ~32 KiB of internal DMA RAM needed by TLS.
+  audio = new Audio(0, false);
   // No setAudioTaskCore(0) here: the constructor already starts the audio task on core 0. The call stops and restarts it, and
   // both tasks share one static TCB and stack, so a delete that was still pending when the new task was created corrupted
   // the scheduler lists (IDLE0 stack canary / uxListRemove panic at boot, depending on layout and timing).
@@ -490,6 +539,21 @@ void Radio_Begin(I2cMasterBus *i2c, void (*amp_fn)(bool))
 }
 
 bool Radio_Ready() { return ready; }
+
+void Radio_ReclaimPins()
+{
+  i2s_chan_handle_t tx = audio ? audio->getTxHandle() : nullptr;
+  if (!tx) return;
+  bool was_on = i2s_channel_disable(tx) == ESP_OK;  // the pins can only change while the channel is stopped
+  i2s_std_gpio_config_t g = {};
+  g.mclk = (gpio_num_t)I2S_MCLK_PIN;
+  g.bclk = (gpio_num_t)I2S_BCLK_PIN;
+  g.ws = (gpio_num_t)I2S_LRC_PIN;
+  g.dout = (gpio_num_t)I2S_DOUT_PIN;
+  g.din = I2S_GPIO_UNUSED;
+  i2s_channel_reconfig_std_gpio(tx, &g);
+  if (was_on) i2s_channel_enable(tx);
+}
 
 void Radio_Play(int idx)
 {
@@ -594,4 +658,67 @@ void Radio_Trace(int8_t out[RADIO_TRACE])
   for (int i = 0; i < RADIO_TRACE; i++) out[i] = live ? trace_out[i] : 0;
 }
 
+#endif
+
+#ifdef BOARD_TOUCH349
+// ---------- raw PCM for the assistant ----------
+
+bool Radio_PcmBegin()
+{
+  if (!ready) return false;
+  if (want_on || rstate != RadioState::Off) {
+    Radio_Stop();
+    for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
+  }
+  if (!Mic_DuplexRunning()) ensureTx();  // the voice through the radio's channel (the duplex has its own)
+  pcm_mode = true;
+  for (int i = 0; i < 10; i++) delay(5);  // the radio task switches the amplifier on
+  return true;
+}
+
+void Radio_PcmWrite(const int16_t *mono, int n)
+{
+  if (!pcm_mode || !audio || !audio->getTxHandle()) return;
+  static int16_t st[480 * 2];
+  int v = volume_pct;
+  int32_t k = v * v * 32768 / 10000;  // a square law, like the stream's volume steps
+  while (n > 0) {
+    int m = min(n, 480);
+    for (int i = 0; i < m; i++) {
+      int16_t s = (int16_t)((mono[i] * k) >> 15);
+      st[i * 2] = st[i * 2 + 1] = s;
+    }
+    size_t written = 0;
+    i2s_channel_write(audio->getTxHandle(), st, m * 4, &written, 200);
+    mono += m;
+    n -= m;
+  }
+}
+
+void Radio_PcmEnd()
+{
+  if (!pcm_mode) return;
+  static int16_t zero[480 * 2] = {};
+  size_t written = 0;
+  if (audio && audio->getTxHandle())
+    for (int i = 0; i < 4; i++) i2s_channel_write(audio->getTxHandle(), zero, sizeof(zero), &written, 100);  // flush the DMA
+  pcm_mode = false;
+}
+
+bool Radio_PcmActive() { return pcm_mode; }
+
+bool Radio_I2sRelease()
+{
+  if (!ready || !audio) return false;
+  if (want_on || rstate != RadioState::Off) {
+    Radio_Stop();
+    for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
+  }
+  i2s_lent = true;
+  return audio->releaseI2S();
+}
+
+void Radio_I2sReturn() { i2s_lent = false; }  // the channel is made again when a sound needs it
+
+bool Radio_I2sReleased() { return audio && !audio->getTxHandle(); }
 #endif

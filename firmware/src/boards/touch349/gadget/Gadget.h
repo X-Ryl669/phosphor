@@ -22,6 +22,8 @@ void Gadget_Gesture(Gesture g, int x, int y);
 // A finger just touched down (before any gesture is known). True = an open app (a game) acts on it right now: the board
 // then sends no tap, swipe or vertical swipe for this touch, only a LongPress if the finger stays.
 bool Gadget_TouchDown(int x, int y);
+// The finger left the screen (after any gesture): ends push to talk on the assistant page.
+void Gadget_TouchUp();
 // The pages of the swipe ring, for the settings: index 0..Gadget_PageCount()-1 in ring order (a page without content,
 // like Play before it has an app, is not listed). Clock and Settings can never be hidden.
 int Gadget_PageCount();
@@ -31,7 +33,8 @@ bool Gadget_PageShown(int i);
 void Gadget_PageSetShown(int i, bool shown);  // saved in the settings file ("hide=")
 // A back button was pressed; true if the gadget used it (stopping a ringing alarm), then the board ignores it.
 bool Gadget_ButtonPressed();
-// HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (HH:MM | on | off), timer (start |
+// HTTP /cmd: radio (station index | next | stop | toggle), vol (0..100), alarm (HH:MM | on | off | daily | weekdays |
+// days | once | snooze | stop), timer (start |
 // reset | +N / -N minutes | seconds), sky (preview a Sky index, "n" suffix = night, -1 = the real one). Answers with
 // the gadget state as JSON; empty for an unknown command.
 String Gadget_Command(const String &name, const String &arg);

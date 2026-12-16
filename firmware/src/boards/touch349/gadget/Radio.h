@@ -50,3 +50,21 @@ void Radio_Trace(int8_t out[RADIO_TRACE]);
 
 // count beeps of hz for ms each, gap_ms apart; mixed into the radio, or played alone.
 void Radio_Beep(int hz, int ms, int count = 1, int gap_ms = 120);
+
+// Routes MCLK, BCLK and WS back to the speaker's I2S after another channel borrowed them (the /diag microphone test).
+void Radio_ReclaimPins();
+
+// The assistant's voice: Begin stops the stream and keeps the amplifier on; Write plays mono 48 kHz samples at the
+// current volume (blocks while the DMA is full); End flushes and gives the speaker back to the radio and beeps.
+bool Radio_PcmBegin();
+void Radio_PcmWrite(const int16_t *mono, int n);
+void Radio_PcmEnd();
+bool Radio_PcmActive();
+// The assistant's full-duplex voice takes the whole I2S port (speaker and mics at once): release stops the radio and
+// deletes its channel (its 32 KB of internal DMA buffers come free); return hands it back, and the radio builds the
+// channel again only when a sound needs it (a station, a beep, the voice without the duplex).
+bool Radio_I2sRelease();
+void Radio_I2sReturn();
+// Called when the channel cannot be made for lack of memory (the assistant closes its idle connection).
+void Radio_SetMemoryHelper(void (*fn)());
+bool Radio_I2sReleased();

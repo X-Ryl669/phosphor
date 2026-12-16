@@ -164,11 +164,12 @@ void ClockFaces_Draw(const ClockFace &f)
     rect(492, 80, 132, atari ? 2 : 1, dim);
     if (f.update.length()) {
       sprite(ARROW, 5, 412, 88, 2, hot);
-      label(L("NEW", "YENİ"), 428, 88, hot, amiga);
+      label(L("NEW", "YENİ", "NUOVO"), 428, 88, hot, amiga);
     }
     sprite(BELL, 7, 492, 94, 2, alarm);
-    label(f.ringing ? L("WAKE UP!", "UYAN!") : "ALARM", 512, 96, alarm, amiga, 2,
-          f.ringing && amiga ? 14 : 0);
+    String by_bell = f.ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!")) : f.alarm_label;
+    bool tight = amiga && by_bell.length() > 5;  // the window ends at 630
+    label(by_bell, tight ? 508 : 512, 96, alarm, amiga, 2, tight ? 13 : 0);
     label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
     if (f.battery >= 0) {
       int pct = constrain(f.battery, 0, 100);
@@ -194,13 +195,13 @@ void ClockFaces_Draw(const ClockFace &f)
   } else {
     label("READY.", 30, 16, BASIC);
     if (f.update.length()) {  // top right, where the cursor line is empty
-      String u = String(L("NEW ", "YENİ ")) + f.update;
+      String u = String(L("NEW ", "YENİ ", "NUOVA ")) + f.update;
       label(u, W - theme::def().border_w - 24 - MachineTextWidth(u), 16, BASIC_DIM);
     }
     if (f.cursor) rect(30, 32, 16, 16, BASIC);
     MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    String date = f.date, alarm = f.ringing ? f.alarm : "ALARM " + f.alarm;
-    String batt = f.battery >= 0 ? "   " + String(L("BATT ", "PİL ")) + String(f.battery) + "%" : "";
+    String date = f.date, alarm = f.ringing ? f.alarm : f.alarm_label + " " + f.alarm;
+    String batt = f.battery >= 0 ? "   " + String(L("BATT ", "PİL ", "BATT ")) + String(f.battery) + "%" : "";
     int available = W - 2 * (theme::def().border_w + 24);
     if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
     if (MachineTextWidth(date + "   " + alarm) > available)
@@ -222,7 +223,7 @@ void ClockFaces_Banner(const String &line)
   Style saved = style();
   theme::Id t = theme::current();
   if (t != theme::VFD) setStyle({ t == theme::ATARI ? &VFD_FONT : t == theme::AMIGA ? &AMIGA_FONT : &C64_FONT, false, false, false });
-  bool vfdFont = style().font == &VFD_FONT && t == theme::VFD;
+  bool vfdFont = style().font == &VFD_FONT;  // the VFD and Atari looks: label() draws it with its own narrower step
   int pitch = 2, w = vfdFont ? textWidth(line.c_str(), 2) : MachineTextWidth(line);
   if (!vfdFont && w > W - 80) pitch = 1, w /= 2;  // a long line in the machine fonts: half-size glyphs
   int bw = min(W - 40, w + 40), bx = (W - bw) / 2, by = 128, bh = 32;

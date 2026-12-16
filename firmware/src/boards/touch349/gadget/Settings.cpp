@@ -15,12 +15,18 @@ static const char *PATH = "/settings.txt";
 struct Values {
   String city = "Istanbul";
   float lat = 41.01f, lon = 28.98f;
-  bool tr = false;
+  Lang lang = Lang::EN;
   bool h24 = true;
   bool fahr = false;
   int focus = 25, short_b = 5, long_b = 15;
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
+  int saver = 0;  // a Saver value
+  uint8_t days = 0;  // alarm days, bit 0 = Monday
   String hide;    // comma list of hidden page keys
+  bool assist_bot = false;  // assistant visual: KITT voice box or the bot face
+  bool talk_chat = false;   // assistant: one question per turn, or a conversation that goes on
+  bool press_tap = false;   // assistant: a tap starts, or the finger is held
+  String ota = ASSIST_DEFAULT_OTA;
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
   RadioStation stations[MAX_STATIONS];
@@ -60,14 +66,23 @@ static String serialize(const Values &v)
   out += "city=" + v.city + "\n";
   out += "lat=" + String(v.lat, 4) + "\n";
   out += "lon=" + String(v.lon, 4) + "\n";
-  out += String("lang=") + (v.tr ? "tr" : "en") + "\n";
+  out += String("lang=") + langCode(v.lang) + "\n";
   out += String("h24=") + (v.h24 ? "1" : "0") + "\n";
   out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
   out += "night=" + String(v.night) + "\n";
+  out += "saver=" + String(v.saver) + "\n";
+  out += "days=";
+  for (int d = 0; d < 7; d++)
+    if (v.days >> d & 1) out += char('1' + d);
+  out += "\n";
   out += "hide=" + v.hide + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
   out += "long=" + String(v.long_b) + "\n";
+  out += String("assist=") + (v.assist_bot ? "bot" : "kitt") + "\n";
+  out += String("talk=") + (v.talk_chat ? "chat" : "single") + "\n";
+  out += String("press=") + (v.press_tap ? "tap" : "hold") + "\n";
+  out += "ota=" + v.ota + "\n";
   for (int i = 0; i < v.n_groups; i++) out += "group=" + v.groups[i].key + "|" + v.groups[i].name + "\n";
   for (int i = 0; i < v.n_stations; i++)
     out += "station=" + String(v.stations[i].group) + "|" + v.stations[i].name + "|" + v.stations[i].url + "\n";
@@ -92,10 +107,16 @@ static bool parse(const String &body, Values &v, String &err)
     if (k == "city") v.city = clean(val, 48);
     else if (k == "lat") v.lat = val.toFloat();
     else if (k == "lon") v.lon = val.toFloat();
-    else if (k == "lang") v.tr = val.startsWith("tr");
+    else if (k == "lang") v.lang = val.startsWith("tr") ? Lang::TR : val.startsWith("it") ? Lang::IT : Lang::EN;
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "saver") v.saver = constrain(val.toInt(), 0, SAVER_MODES - 1);
+    else if (k == "days") {
+      v.days = 0;
+      for (char c : val)
+        if (c >= '1' && c <= '7') v.days |= 1 << (c - '1');
+    }
     else if (k == "hide") {
       val.trim();
       val.toLowerCase();
@@ -104,6 +125,16 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "focus") v.focus = val.toInt();
     else if (k == "short") v.short_b = val.toInt();
     else if (k == "long") v.long_b = val.toInt();
+    else if (k == "assist") v.assist_bot = val.startsWith("bot");
+    else if (k == "talk") v.talk_chat = val.startsWith("chat");
+    else if (k == "press") v.press_tap = val.startsWith("tap");
+    else if (k == "ota") {
+      val = clean(val, 200);
+      if (!val.length()) val = ASSIST_DEFAULT_OTA;
+      if (!val.startsWith("http://") && !val.startsWith("https://")) { err = "assistant server URL must start with http"; return false; }
+      if (!val.endsWith("/")) val += "/";
+      v.ota = val;
+    }
     else if (k == "group") {
       if (!any_group) v.n_groups = 0, any_group = true;
       if (v.n_groups >= MAX_GROUPS) { err = "at most 7 radio groups"; return false; }
@@ -236,10 +267,13 @@ bool apply(const String &body, String &err)
 }
 
 uint32_t version() { return ver; }
-bool tr() { return cur.tr; }
+Lang lang() { return cur.lang; }
+const char *langCode(Lang l) { return l == Lang::TR ? "tr" : l == Lang::IT ? "it" : "en"; }
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }
 int nightMode() { return cur.night; }
+Saver saver() { return (Saver)cur.saver; }
+uint8_t alarmDays() { return cur.days; }
 // Window of each night mode as start and end minute of the day (it wraps past midnight when start > end).
 bool nightWindow(int mode, int &start_min, int &end_min)
 {
@@ -267,6 +301,10 @@ float lon() { return cur.lon; }
 int focusMin() { return cur.focus; }
 int shortMin() { return cur.short_b; }
 int longMin() { return cur.long_b; }
+bool assistBot() { return cur.assist_bot; }
+bool assistChat() { return cur.talk_chat; }
+bool assistTap() { return cur.press_tap; }
+String assistOta() { return cur.ota; }
 int groupCount() { return cur.n_groups; }
 const RadioGroup &group(int i) { return cur.groups[constrain(i, 0, cur.n_groups - 1)]; }
 int stationCount() { return cur.n_stations; }

@@ -112,7 +112,8 @@ class Audio {
     uint8_t     m_i2s_num; // I2S_NUM_0 or I2S_NUM_1
 
   public:
-    Audio(uint8_t i2sPort = I2S_NUM_0);
+    // Playback-only devices can omit RX and its internal DMA buffers; getRxHandle() then returns nullptr.
+    Audio(uint8_t i2sPort = I2S_NUM_0, bool enableInput = true);
     ~Audio();
     std::mutex mutex_info; // mutex_info as member
 
@@ -173,6 +174,10 @@ class Audio {
 
      i2s_chan_handle_t        getRxHandle() { return m_i2s_rx_handle; }
      i2s_chan_handle_t        getTxHandle() { return m_i2s_tx_handle; }
+     // Phosphor: hand the I2S port to someone else (the assistant's full-duplex voice) and take it back. Release stops
+     // the song and deletes the channel, which frees its DMA buffers; until reclaimI2S the handle is null.
+     bool                     releaseI2S();
+     bool                     reclaimI2S();
 
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 
@@ -184,6 +189,7 @@ class Audio {
     bool                     fsRange(uint32_t range);
     void                     latinToUTF8(ps_ptr<char>& buff, bool UTF8check = true);
     void                     htmlToUTF8(char* str);
+    void                     reportTLSFailure();
     void                     setDefaults(); // free buffers and set defaults
     int32_t                  audioFileRead(uint8_t* buff = nullptr, size_t len = 0);
     int32_t                  audioFileSeek(uint32_t position, size_t len = 0);
