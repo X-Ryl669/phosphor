@@ -90,13 +90,16 @@ static int wrap(const String &s, int max_chars, String *lines, int max_lines)
 // ---------------------------------------------------------------------------------------------------------------
 // What the page says
 
+static constexpr int MAX_LINES = 18;  // a long sentence: up to six pages
+static constexpr int PAGE_LINES = 3;  // lines shown at a time
+
 struct Content {
   const char *label;
-  String lines[8];
+  String lines[MAX_LINES];
   int n = 0;
   String foot;
   String code;
-  int page = 0;  // which pair of lines shows
+  int page = 0;  // which PAGE_LINES lines show
 };
 
 static String serverName()
@@ -156,7 +159,7 @@ static Content content(int max_chars)
     case AssistState::Thinking: {
       c.label = L("THINKING", "DÜŞÜNÜYORUM", "PENSO");
       String h = Assistant_Heard();
-      if (h.length()) c.n = wrap("\"" + h + "\"", max_chars, c.lines, 8);
+      if (h.length()) c.n = wrap("\"" + h + "\"", max_chars, c.lines, MAX_LINES);
       else two("...", "");
       c.foot = serverName();
       break;
@@ -164,24 +167,44 @@ static Content content(int max_chars)
     case AssistState::Speaking: {
       c.label = L("ANSWERING", "CEVAPLIYORUM", "RISPONDO");
       String t = Assistant_Said();
-      c.n = wrap(t.length() ? t : String("..."), max_chars, c.lines, 8);
+      c.n = wrap(t.length() ? t : String("..."), max_chars, c.lines, MAX_LINES);
       c.foot = Assistant_Chat() ? L("tap: interrupt", "dokun: kes", "tocca: interrompi")
                                 : L("tap to stop", "durdurmak için dokun", "tocca per interrompere");
       break;
     }
     case AssistState::Error:
       c.label = L("ERROR", "HATA", "ERRORE");
-      c.n = wrap(Assistant_Error(), max_chars, c.lines, 2);
+      c.n = wrap(Assistant_Error(), max_chars, c.lines, PAGE_LINES);
       c.foot = L("tap to retry", "tekrar için dokun", "tocca per riprovare");
       break;
   }
-  if (c.n > 2) c.page = (since / 3000) % ((c.n + 1) / 2);  // longer text: two lines at a time
+  // longer text: three lines at a time, from when this text came; the last page stays (going round again showed the
+  // start of a sentence after its end). While it speaks a page stays as long as the voice takes to read it (~19
+  // characters a second, measured on xiaozhi.me's voice); the question shown while it thinks turns every 4 s.
+  if (c.n > PAGE_LINES) {
+    int pages = (c.n + PAGE_LINES - 1) / PAGE_LINES;
+    if (s == AssistState::Speaking) {
+      static constexpr uint32_t MS_PER_CHAR = 1000 / 19;
+      uint32_t at = millis() - Assistant_TextMs(), end = 0;
+      c.page = pages - 1;
+      for (int p = 0; p < pages - 1; p++) {
+        for (int k = 0; k < PAGE_LINES; k++) end += (glyphCount(c.lines[p * PAGE_LINES + k].c_str()) + 1) * MS_PER_CHAR;
+        if (at < end) {
+          c.page = p;
+          break;
+        }
+      }
+    } else {
+      if (s == AssistState::Thinking) since = millis() - Assistant_TextMs();
+      c.page = min<uint32_t>(since / 4000, pages - 1);
+    }
+  }
   return c;
 }
 static const String &line(const Content &c, int i)
 {
   static const String empty;
-  int k = c.page * 2 + i;
+  int k = c.page * PAGE_LINES + i;
   return k < c.n ? c.lines[k] : empty;
 }
 
@@ -462,12 +485,12 @@ static void drawVfd(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   } else {
     Ink ghost = { GHOST, NONE, GHOST };
     static const char BLANK[] = "                     ";
-    text(BLANK, X, 44, 3, 2, ghost);
-    text(BLANK, X, 80, 3, 2, ghost);
     Ink ink = { LIT, HALO, NONE };
-    int e = text(line(c, 0).c_str(), X, 44, 3, 2, ink);
-    text(line(c, 1).c_str(), X, 80, 3, 2, ink);
-    if (s == AssistState::Listening && (t / 500) % 2) rect(e + 8, 44, 12, 21, K_HI);
+    for (int i = 0; i < PAGE_LINES; i++) {
+      text(BLANK, X, 38 + i * 32, 3, 2, ghost);
+      text(line(c, i).c_str(), X, 38 + i * 32, 3, 2, ink);
+    }
+    if (s == AssistState::Listening && (t / 500) % 2) rect(textWidth(line(c, 0).c_str(), 3) + X + 8, 38, 12, 21, K_HI);
   }
   if (showsKey(s) && !c.code.length()) {
     int e = text(TRY(), X, 152, 2, 2, DIM_INK);
@@ -554,6 +577,7 @@ static void drawC64(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   if (s == AssistState::Thinking) {
     row(line(c, 0), 2, C_WHITE);
     row(line(c, 1), 3, C_WHITE);
+    row(line(c, 2), 4, C_WHITE);
     row("SEARCHING FOR", 5, C_LBLUE);
     int e = row(L("THE ANSWER", "CEVAP", "LA RISPOSTA"), 6, C_LBLUE);
     cursor(e, 6);
@@ -562,6 +586,7 @@ static void drawC64(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
   row(cmd, 2, C_LBLUE);
   row(line(c, 0), 3, C_WHITE);
   int e = row(line(c, 1), 4, s == AssistState::Error ? C_LRED : C_WHITE);
+  row(line(c, 2), 5, s == AssistState::Error ? C_LRED : C_WHITE);
   if (s == AssistState::Speaking) row("READY.", 6, C_LBLUE);
   else if (s == AssistState::Listening || s == AssistState::Ready) cursor(e, 4);
   else row(c.foot, 6, C_LGREY);
@@ -685,8 +710,7 @@ static void drawAmiga(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
     text(code.c_str(), X + 4, 113, 4, 4, Ink{ A_WHITE });
     return;
   }
-  text(line(c, 0).c_str(), X, 70, 2, 2, Ink{ A_WHITE });
-  text(line(c, 1).c_str(), X, 94, 2, 2, Ink{ A_WHITE });
+  for (int i = 0; i < PAGE_LINES; i++) text(line(c, i).c_str(), X, 64 + i * 24, 2, 2, Ink{ A_WHITE });
   if (showsKey(s)) {
     text(TRY(), X, 120, 2, 2, Ink{ A_BLACK });
     text(tip(t).c_str(), X, 144, 2, 2, Ink{ A_BLACK });
@@ -761,8 +785,8 @@ static void drawAtari(AssistState s, uint32_t t, const char *hhmm, bool use_bot)
     text(code.c_str(), X, 96, 8, 7, Ink{ T_OR });
     return;
   }
-  text(line(c, 0).c_str(), X, 62, 3, 3, Ink{ T_WHITE });
-  text(line(c, 1).c_str(), X, 92, 3, 3, Ink{ s == AssistState::Error ? rgb(212, 92, 92) : T_WHITE });
+  text(line(c, 0).c_str(), X, 54, 3, 3, Ink{ T_WHITE });
+  for (int i = 1; i < PAGE_LINES; i++) text(line(c, i).c_str(), X, 54 + i * 28, 3, 3, Ink{ s == AssistState::Error ? rgb(212, 92, 92) : T_WHITE });
   if (showsKey(s)) {
     text(tip(t).c_str(), X, 144, 2, 2, Ink{ T_GREEN });
     atariKey(false);

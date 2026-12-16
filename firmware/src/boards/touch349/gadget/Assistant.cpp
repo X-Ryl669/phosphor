@@ -62,9 +62,11 @@ static TaskHandle_t task = nullptr;
 
 static void lock() { xSemaphoreTake(mx, portMAX_DELAY); }
 static void unlock() { xSemaphoreGive(mx); }
+static volatile uint32_t text_ms = 0;  // when heard or said last changed: the face pages long text from there
 static void put(String &dst, const String &v)
 {
   lock();
+  if (dst != v) text_ms = millis();
   dst = v;
   unlock();
 }
@@ -1290,6 +1292,7 @@ void Assistant_SetBargeDebug(bool on) { bi_dbg = on; }
 
 String Assistant_Heard() { return mx ? get(heard) : String(); }
 String Assistant_Said() { return mx ? get(said) : String(); }
+uint32_t Assistant_TextMs() { return text_ms; }
 String Assistant_Code() { return mx ? get(act_code) : String(); }
 String Assistant_Error() { return mx ? get(err_text) : String(); }
 

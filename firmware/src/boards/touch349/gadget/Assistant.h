@@ -42,6 +42,7 @@ void Assistant_SetBargeDebug(bool on);  // one serial line per 32 ms of the answ
 void Assistant_SetDuplex(bool on);  // speaker and mics at once on I2S0 (on by default); off: they take turns
 String Assistant_Heard();      // what the server understood (stt)
 String Assistant_Said();       // the sentence being spoken
+uint32_t Assistant_TextMs();   // millis() when the heard or said text last changed
 String Assistant_Code();       // the activation code
 String Assistant_Error();
 String Assistant_Json();       // state for HTTP /cmd assistant
