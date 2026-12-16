@@ -50,6 +50,28 @@ Up to seven genre buttons; tap one again for the next station. The dancers and t
 Find stations on the settings page through [Radio Browser](https://www.radio-browser.info) or paste your own stream
 (MP3 and AAC). The alarm wakes you with it.
 
+## Voice assistant
+
+A page you talk to, over the open [xiaozhi](https://github.com/78/xiaozhi-esp32) protocol: ask a question, chat, or
+have it run the board. It answers in your language (English, Turkish or Italian, from the board's language setting).
+
+- **Link it once:** the first time, the page shows a 6-digit code. Add it to your account at
+  [xiaozhi.me](https://xiaozhi.me) and the board is linked. A self-hosted
+  [xiaozhi server](https://github.com/xinnan-tech/xiaozhi-esp32-server) works too: put its OTA address in the settings.
+- **One question or a chat:** one question, one answer; or a chat that listens again after every answer, until you tap,
+  say goodbye or stay silent for 20 seconds.
+- **Hold or tap:** hold the screen while you speak (it answers when you let go), or just tap (it answers when you
+  pause; the board hears the pause itself, also next to a running 3D printer).
+- **Talk over it:** speak while it answers and it stops and listens to you. The speaker's own sound is cancelled from
+  the microphone, so it does not hear itself. Tested up to volume 60 with a voice across the desk; louder, the echo
+  covers a voice and a tap still stops it.
+- **Voice commands:** radio (play a station or a genre, stop), volume, alarm (set, repeat, snooze, on or off), countdown
+  timer, theme, and any page ("show the aquarium"). Tap **i** on the page for a guide of phrases.
+- **Two looks:** a KITT-style voice box or a little bot.
+
+Noise suppression and the voice detector (Espressif's [esp-sr](https://github.com/espressif/esp-sr), WebRTC parts) and
+the echo canceller run on the board; the speech recognition and the answers come from the server.
+
 ## One page, four machines
 
 ![The snowy cabin, the fireplace and the weather in the VFD, C64-style, Amiga-style and 2600-style looks](media/readme/machines.png)
@@ -142,6 +164,8 @@ V2; V1 is untested: see the note at the top) and a USB-C data cable.
    - **Battery saver:** by itself below 20% (the default), always on, or off. It dims the screen, slows the scenes and
      runs the processor at a third of its speed; games, the radio and the alarm are not slowed.
    - **Focus timer:** focus, short and long break minutes.
+   - **Assistant:** the look (KITT or bot), one question or a chat, hold or tap to start, and the server (xiaozhi.me by
+     default, or the OTA address of your own server).
    - **Radio:** groups and stations. Search [Radio Browser](https://www.radio-browser.info) or paste a stream URL,
      test it on the device, reorder, delete, export the list to a file and import it again.
 
@@ -196,12 +220,13 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 |---|---|
 | `GET /status` | JSON status (IP, page, battery, ...) |
 | `GET /screen` | the current screen, raw RGB565 640×172 |
-| `POST /page` `name=clock\|radio\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
+| `POST /page` `name=clock\|radio\|assistant\|weather\|timer\|study\|move\|hourglass\|aquarium\|snow\|fire\|sea\|wave\|lava\|tools\|play\|settings` | show a page |
 | `POST /cmd` `name=radio arg=next\|stop\|toggle\|<index>` | radio control (also `vol`, `alarm`, `timer`) |
 | `POST /cmd` `name=alarm arg=<HH:MM>\|on\|off\|daily\|weekdays\|days\|once\|snooze\|stop` | the alarm; `days` are the ones picked in the settings (`days=135` is Monday, Wednesday, Friday) |
 | `POST /cmd` `name=move arg=start\|pause\|reset\|skip` | the 25/5 movement reminder |
 | `POST /cmd` `name=theme arg=vfd\|c64\|amiga\|atari` | change the look |
 | `POST /cmd` `name=app arg=fener\|blackjack\|runner\|level\|coin\|breathe\|score\|lamp\|close` | open an app or game, or close it |
+| `POST /cmd` `name=assist arg=tap\|press\|release` | talk to the assistant without a finger; any `arg` answers its state as JSON (`bi0\|bi1` switches talking over it off or on) |
 | `POST /text` `text=... title=... ttl=60` | show a message |
 | `GET/POST /api/settings` | the settings as `key=value` lines (POST needs the header `X-Phosphor: 1`) |
 | `POST /update` | firmware update, needs the `X-Token` header (see above) |
@@ -213,8 +238,13 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
   browser cannot change them. Do not expose the device to the internet.
 - Firmware updates, renaming and Wi-Fi reset over the network need `OTA_TOKEN`; the published builds have none, so
   those are off.
-- There is no microphone code and no cloud account. The board talks to Open-Meteo (weather), NTP servers (time), the
-  radio streams you choose (weather is fetched over plain HTTP) and, once a day, the installer page
+- The microphone runs only on the Assistant page, from your first tap or hold: through a chat, also while it answers
+  (to hear you talk over it) and between turns, then it stops 5 seconds after the last one. Only your questions are
+  sent, to the assistant server you set (xiaozhi.me by default, over an encrypted WebSocket); nothing is recorded or
+  stored on the board. Hide the Assistant page in the settings and the assistant never starts. (The `/diag` page can
+  also test the microphone, on request from your network.)
+- The board talks to Open-Meteo (weather), NTP servers (time), the radio streams you choose (weather is fetched over
+  plain HTTP), the assistant server while its page is shown and, once a day, the installer page
   (`melihkoray.github.io`, HTTPS) to read the latest version number. The settings page in your phone's browser also
   talks to Open-Meteo geocoding and Radio Browser.
 - The installer and the release files are built by GitHub Actions on GitHub's servers from this repository
@@ -228,7 +258,10 @@ The main endpoints, plain HTTP on your local network (`GET /status` also tells y
 GPL-3.0, see [LICENSE](LICENSE). Uses [ESP32-audioI2S](https://github.com/schreibfaul1/ESP32-audioI2S) (GPL-3.0,
 vendored in `libraries/`), [QRCode](https://github.com/ricmoo/qrcode) (MIT, vendored in `libraries/`),
 [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause), [WiFiManager](https://github.com/tzapu/WiFiManager) (MIT),
-[SensorLib](https://github.com/lewisxhe/SensorLib) (MIT), the Espressif AXS15231B display and touch drivers
+[SensorLib](https://github.com/lewisxhe/SensorLib) (MIT), [esp32_opus](https://github.com/sh123/esp32_opus_arduino) and
+[WebSockets](https://github.com/Links2004/arduinoWebSockets) for the assistant, Espressif's
+[esp-sr](https://github.com/espressif/esp-sr) from the ESP32 core (noise suppression, voice detector, echo canceller),
+the Espressif AXS15231B display and touch drivers
 (Apache-2.0) and [ESP Web Tools](https://esphome.github.io/esp-web-tools/) for the installer.
 
 The pictures behind the scenes in the C64-style, Amiga-style and 2600-style looks were generated with an AI image
