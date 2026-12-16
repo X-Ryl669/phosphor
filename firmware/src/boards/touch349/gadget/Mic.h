@@ -23,3 +23,19 @@ int Mic_ReadStereo(int16_t *lr, int frames, uint32_t timeout_ms);
 bool Mic_ReadMono(int16_t *out, int n, int gain = 1, uint32_t timeout_ms = 200);
 // Stops the channel, puts the ADC to sleep and hands the clock pins back to the speaker.
 void Mic_Stop();
+
+// Full duplex (the assistant's echo canceller needs the speaker and the mics at once): I2S0 taken from the radio, the
+// speaker fed at MIC_RATE, the ES7210 in TDM (MIC1, MIC2, MIC3, MIC4 in a frame; MIC3 is the speaker's own signal,
+// wired from the ES8311's output: the echo reference). A pump task keeps both directions in step. ref_gain_db: MIC3's
+// gain (line level: low). Stop gives I2S0 back to the radio; the radio also stops the duplex itself when it must play.
+bool Mic_DuplexStart(int gain_db, int ref_gain_db, String *note = nullptr);
+bool Mic_DuplexRunning();
+void Mic_DuplexStop();
+// mono at MIC_RATE to the speaker; waits for room up to timeout_ms; returns the samples queued
+int Mic_PlayPush(const int16_t *mono, int n, int volume_pct, uint32_t timeout_ms = 200);
+int Mic_PlayPending();  // samples still to play
+void Mic_PlayFlush();   // drops what is queued (an answer cut short)
+// MIC1 and the reference (may be null), n samples each, in step; false on timeout or when the duplex stops
+bool Mic_CapRead(int16_t *mic, int16_t *ref, int n, uint32_t timeout_ms);
+void Mic_CapFlush();  // forget what was heard so far
+uint32_t Mic_CapLost();

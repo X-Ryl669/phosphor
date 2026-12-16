@@ -286,6 +286,7 @@ void Audio::initInBuff() {
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 esp_err_t Audio::I2Sstart() {
+    if (!m_i2s_tx_handle) return ESP_FAIL;
     zeroI2Sbuff();
     bool ok = true;
     ok |= i2s_channel_enable(m_i2s_tx_handle);
@@ -298,12 +299,14 @@ esp_err_t Audio::I2Sstop() {
     m_samplesBuff48K.clear();                                           // Clear samplesBuff48K
     std::fill(std::begin(m_inputHistory), std::end(m_inputHistory), 0); // Clear history in samplesBuff48K
         bool ok = true;
+    if (!m_i2s_tx_handle) return ESP_FAIL;
     ok |= i2s_channel_disable(m_i2s_tx_handle);
     if (m_i2s_rx_handle) ok |= i2s_channel_disable(m_i2s_rx_handle);
     return ok;
 }
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 void Audio::zeroI2Sbuff() {
+    if (!m_i2s_tx_handle) return;
     uint8_t buff[2] = {0, 0}; // From IDF V5 there is no longer the zero_dma_buff() function.
     size_t  bytes_loaded = 0; // As a replacement, we write a small amount of zeros in the buffer and thus reset the entire buffer.
     i2s_channel_preload_data(m_i2s_tx_handle, buff, 2, &bytes_loaded);
@@ -5523,6 +5526,7 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK, int8
 
     // 3. Reconfig เฉพาะ GPIO (ลดความซับซ้อนเพื่อป้องกันการ Crash)
     esp_err_t err = ESP_OK;
+    m_i2s_std_cfg.gpio_cfg = gpio_cfg;  // Phosphor: kept for reclaimI2S
     err |= i2s_channel_reconfig_std_gpio(m_i2s_tx_handle, &gpio_cfg);
     if (m_i2s_rx_handle) err |= i2s_channel_reconfig_std_gpio(m_i2s_rx_handle, &gpio_cfg);
 
@@ -5531,6 +5535,35 @@ bool Audio::setPinout(uint8_t BCLK, uint8_t LRC, uint8_t DOUT, int8_t MCLK, int8
 }
 
 // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
+// Phosphor: see Audio.h
+bool Audio::releaseI2S() {
+    if (!m_i2s_tx_handle) return true;
+    stopSong();
+    I2Sstop();
+    if (m_i2s_rx_handle) {
+        i2s_del_channel(m_i2s_rx_handle);
+        m_i2s_rx_handle = nullptr;
+    }
+    i2s_del_channel(m_i2s_tx_handle);
+    m_i2s_tx_handle = nullptr;
+    return true;
+}
+
+bool Audio::reclaimI2S() {
+    if (m_i2s_tx_handle) return true;
+    if (i2s_new_channel(&m_i2s_chan_cfg, &m_i2s_tx_handle, nullptr) != ESP_OK) {
+        m_i2s_tx_handle = nullptr;
+        return false;
+    }
+    if (i2s_channel_init_std_mode(m_i2s_tx_handle, &m_i2s_std_cfg) != ESP_OK) {
+        i2s_del_channel(m_i2s_tx_handle);
+        m_i2s_tx_handle = nullptr;
+        return false;
+    }
+    I2Sstart();
+    return true;
+}
+
 uint32_t Audio::getFileSize() { // returns the size of webfile or local file
     if (!m_audiofile) {
         if (m_audioFileSize > 0) { return m_audioFileSize; }

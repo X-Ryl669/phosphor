@@ -225,6 +225,73 @@ static String opusJson(int complexity, bool psram_stack)
   return String(s);
 }
 
+// Full duplex check: 0.5 s of quiet, then white noise on the speaker for 1 s. Slot 2 (MIC3) should carry the speaker's
+// own signal; MIC1 hears it through the air a little later (the lag of the best correlation).
+bool Mic_AdcPoke(uint8_t reg, uint8_t val);
+String Diag_Duplex(int mic_db, int ref_db, int vol, const String &pokes)
+{
+  size_t heap0 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  String note;
+  if (!Mic_DuplexStart(mic_db, ref_db, &note)) return "{\"duplex\":{\"error\":\"" + note + "\"}}";
+  size_t heap1 = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  for (int i = 0; i + 4 <= (int)pokes.length(); i += 5) {  // "RRVV,RRVV": ES7210 registers after the start
+    Mic_AdcPoke(strtol(pokes.substring(i, i + 2).c_str(), nullptr, 16), strtol(pokes.substring(i + 2, i + 4).c_str(), nullptr, 16));
+  }
+  if (pokes.length()) delay(50);
+  Radio_PcmBegin();  // the amplifier on
+  static int16_t out[240], mic[240], ref[240];
+  const int LAGS = 48;  // 3 ms
+  static int16_t ref_hist[LAGS];
+  static double xc[LAGS];
+  for (int i = 0; i < LAGS; i++) xc[i] = 0;
+  memset(ref_hist, 0, sizeof(ref_hist));
+  double ee = 0, mm = 0;
+  Level quiet[2], loud[2];
+  uint32_t got_q = 0, got_l = 0, seed = 1;
+  // the speaker queue runs ahead of the mics by what is queued: count the blocks in, not the time
+  Mic_CapFlush();
+  for (int blk = 0; blk < 100; blk++) {  // 1.5 s: 0.5 s quiet, 1 s noise
+    bool on_out = blk >= 33;
+    for (int i = 0; i < 240; i++) {
+      seed = seed * 1664525 + 1013904223;
+      out[i] = on_out ? (int16_t)((int32_t)(seed >> 16) - 32768) / 4 : 0;
+    }
+    Mic_PlayPush(out, 240, vol, 500);
+    if (!Mic_CapRead(mic, ref, 240, 200)) break;
+    bool on = blk >= 40;  // past the queue's delay
+    if (blk >= 33 && blk < 40) continue;
+    for (int i = 0; i < 240; i++) {
+      (on ? loud : quiet)[0].add(mic[i]);
+      (on ? loud : quiet)[1].add(ref[i]);
+      memmove(ref_hist + 1, ref_hist, (LAGS - 1) * 2);
+      ref_hist[0] = ref[i];
+      if (on) {
+        double m = mic[i];
+        for (int l = 0; l < LAGS; l++) xc[l] += m * ref_hist[l];  // mic1 now against the reference l samples ago
+        ee += (double)ref_hist[0] * ref_hist[0];
+        mm += m * m;
+      }
+    }
+    (on ? got_l : got_q) += 240;
+  }
+  String raw = "lost " + String(Mic_CapLost());
+  Radio_PcmEnd();
+  Mic_DuplexStop();
+  String s = "{\"duplex\":{\"raw\":\"" + raw + "\",\"note\":\"" + note + "\",\"internal_before\":" + String(heap0) + ",\"internal_duplex\":" + String(heap1) +
+             ",\"internal_after\":" + String(heap_caps_get_free_size(MALLOC_CAP_INTERNAL)) + ",\"frames_quiet\":" + String(got_q) +
+             ",\"frames_tone\":" + String(got_l);
+  static const char *const NAMES[] = { "mic1", "mic3_ref" };
+  for (int c = 0; c < 2; c++) {
+    s += ",\"" + String(NAMES[c]) + "\":{" + quiet[c].json("quiet", got_q) + "," + loud[c].json("tone", got_l) + "}";
+  }
+  int best = 0;
+  for (int l = 1; l < LAGS; l++)
+    if (fabs(xc[l]) > fabs(xc[best])) best = l;
+  char c[96];
+  snprintf(c, sizeof(c), ",\"mic1_ref_lag\":%d,\"mic1_ref_corr\":%.3f}}", best, ee > 0 && mm > 0 ? xc[best] / sqrt(ee * mm) : 0.0);
+  return s + c;
+}
+
 String Diag_Report(bool mic_test, int mic_ms, int opus_complexity, bool opus_psram)
 {
   int es7210 = -1;

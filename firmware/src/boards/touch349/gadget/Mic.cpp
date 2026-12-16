@@ -4,11 +4,14 @@
 #include "Radio.h"
 #include <driver/i2c_master.h>
 #include <driver/i2s_std.h>
+#include <driver/i2s_tdm.h>
+#include <freertos/semphr.h>
 
 #define MIC_DIN_PIN 6
 #define MIC_MCLK_PIN 7
 #define MIC_BCLK_PIN 15
 #define MIC_WS_PIN 46
+#define SPK_DOUT_PIN 45  // the ES8311 (speaker), for the full-duplex mode
 
 static I2cMasterBus *bus = nullptr;
 static i2c_master_dev_handle_t adc = nullptr;
@@ -52,7 +55,8 @@ static uint8_t gainCode(int db)
   return 0x0E;
 }
 
-static bool adcBegin(int gain_db, String *note)
+// tdm: the four inputs on one line (MIC1, MIC2, MIC3, MIC4 in the frame); ref_gain_db: MIC3/MIC4, or -1 = gain_db
+static bool adcBegin(int gain_db, String *note, bool tdm = false, int ref_gain_db = -1)
 {
   if (!adc) {
     i2c_device_config_t cfg = {};
@@ -81,14 +85,19 @@ static bool adcBegin(int gain_db, String *note)
   ok &= adcWrite(0x40, 0x43);  // analog power, VDDM 3.3 V
   ok &= adcWrite(0x41, 0x70);  // mic bias 2.87 V
   ok &= adcWrite(0x42, 0x70);
-  ok &= adcWrite(0x02, 0x81);  // 4.096 MHz / 16 kHz: adc_div 1, dll on
+  ok &= adcWrite(0x02, 0xC1);  // 4.096 MHz / 16 kHz: adc_div 1, doubler and dll on (without the doubler it samples at 8 kHz)
   ok &= adcWrite(0x07, 0x20);  // OSR
   ok &= adcWrite(0x04, 0x01);  // LRCK = MCLK / 256
   ok &= adcWrite(0x05, 0x00);
   ok &= adcWrite(0x11, 0x60);  // 16 bit, standard I2S
-  ok &= adcWrite(0x12, 0x00);  // no TDM
-  uint8_t g = 0x10 | gainCode(gain_db);
-  for (uint8_t r = 0x43; r <= 0x46; r++) ok &= adcWrite(r, g);  // mic on, gain
+  // TDM: 0x01 puts MIC1..MIC4 one after the other from the frame start (0x02, the "I2S" TDM of Espressif's driver, gave
+  // MIC1 and MIC2 only with this bus setup); 0x00 plain stereo
+  ok &= adcWrite(0x12, tdm ? 0x01 : 0x00);
+  uint8_t g = 0x10 | gainCode(gain_db), gr = 0x10 | gainCode(ref_gain_db < 0 ? gain_db : ref_gain_db);
+  ok &= adcWrite(0x43, g);  // MIC1 on, gain
+  ok &= adcWrite(0x44, g);  // MIC2
+  ok &= adcWrite(0x45, gr);  // MIC3: on this board the speaker's own signal (the echo reference)
+  ok &= adcWrite(0x46, gr);  // MIC4 (not wired)
   for (uint8_t r = 0x47; r <= 0x4A; r++) ok &= adcWrite(r, 0x08);  // mic power
   ok &= adcWrite(0x4B, 0x00);  // MIC1/2 powered
   ok &= adcWrite(0x4C, 0x00);  // MIC3/4 powered
@@ -103,7 +112,7 @@ static bool adcBegin(int gain_db, String *note)
     char s[48];
     snprintf(s, sizeof(s), "chip id 0x%02X%02X, regs", id1, id2);
     *note = s;
-    static const uint8_t dump[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x11, 0x12, 0x14, 0x15, 0x40, 0x41, 0x43, 0x44, 0x4B, 0x4C };
+    static const uint8_t dump[] = { 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x11, 0x12, 0x14, 0x15, 0x40, 0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C };
     for (uint8_t r : dump) {
       uint8_t v = 0;
       adcRead(r, v);
@@ -204,5 +213,239 @@ void Mic_Stop()
   rx = nullptr;
   Radio_ReclaimPins();  // MCLK, BCLK and WS back to the speaker
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Full duplex: speaker and mics at once on I2S0, as Waveshare's and xiaozhi's code do on this board. The radio hands
+// its channel over (Radio_I2sRelease). TX: standard I2S, 16 bit in 32-bit slots (64 BCLK a frame) to the ES8311.
+// RX: TDM, four 16-bit slots in the same 64 BCLK, from the ES7210. Everything at MIC_RATE.
+// A pump task moves one 15 ms block each way per turn: what goes out and what comes in stay in step, so the
+// reference (MIC3) and the mic line up sample by sample for the echo canceller.
+
+static constexpr int DX_BLOCK = 240;                 // 15 ms
+static constexpr int PLAY_N = MIC_RATE / 2;          // 0.5 s queued for the speaker
+static constexpr int CAP_N = MIC_RATE;               // 1 s of mic and reference pairs
+static i2s_chan_handle_t dx_tx = nullptr, dx_rx = nullptr;
+static SemaphoreHandle_t dx_mx = nullptr;
+static TaskHandle_t dx_task = nullptr;
+static volatile bool dx_run = false;
+static int16_t *play_rb = nullptr, *cap_rb = nullptr;  // PSRAM; cap_rb holds pairs (mic1, ref)
+static volatile uint32_t play_w = 0, play_r = 0, cap_w = 0, cap_r = 0;  // free-running counters, one writer each
+static volatile uint32_t cap_lost = 0, dx_blocks = 0;
+static volatile bool play_flush = false;
+
+static void dxPump(void *)
+{
+  static int16_t st[DX_BLOCK * 2], fr[DX_BLOCK * 4];
+  while (dx_run) {
+    if (play_flush) {
+      play_r = play_w;
+      play_flush = false;
+    }
+    uint32_t have = play_w - play_r;
+    int m = min<uint32_t>(have, DX_BLOCK);
+    for (int i = 0; i < DX_BLOCK; i++) {
+      int16_t v = i < m ? play_rb[(play_r + i) % PLAY_N] : 0;
+      st[i * 2] = st[i * 2 + 1] = v;
+    }
+    __atomic_store_n(&play_r, play_r + m, __ATOMIC_RELEASE);
+    size_t done = 0;
+    i2s_channel_write(dx_tx, st, sizeof(st), &done, 100);  // paces the loop: one block every 15 ms
+    done = 0;
+    i2s_channel_read(dx_rx, fr, sizeof(fr), &done, 100);
+    int n = done / 8;
+    for (int i = 0; i < n; i++) {
+      if (cap_w - cap_r >= (uint32_t)CAP_N) {  // nobody reads: drop the oldest
+        __atomic_store_n(&cap_r, cap_r + 1, __ATOMIC_RELEASE);
+        cap_lost++;
+      }
+      uint32_t k = cap_w % CAP_N;
+      cap_rb[k * 2] = fr[i * 4];          // MIC1
+      cap_rb[k * 2 + 1] = fr[i * 4 + 2];  // MIC3: the speaker's own signal
+      __atomic_store_n(&cap_w, cap_w + 1, __ATOMIC_RELEASE);
+    }
+    dx_blocks++;
+  }
+  dx_task = nullptr;
+  vTaskDelete(nullptr);
+}
+
+static void dxFree()
+{
+  if (dx_rx) {
+    i2s_channel_disable(dx_rx);
+    adcSleep();
+  }
+  if (dx_tx) i2s_channel_disable(dx_tx);
+  if (dx_rx) i2s_del_channel(dx_rx);
+  if (dx_tx) i2s_del_channel(dx_tx);
+  dx_rx = dx_tx = nullptr;
+}
+
+bool Mic_DuplexStart(int gain_db, int ref_gain_db, String *note)
+{
+  if (!dx_mx) dx_mx = xSemaphoreCreateMutex();
+  xSemaphoreTake(dx_mx, portMAX_DELAY);
+  if (dx_tx) {
+    xSemaphoreGive(dx_mx);
+    return true;
+  }
+  auto bail = [&](const String &why) {
+    dxFree();
+    Radio_I2sReclaim();
+    if (note) *note = why;
+    xSemaphoreGive(dx_mx);
+    return false;
+  };
+  if (rx) Mic_Stop();
+  if (!bus || Mic_Address() < 0) {
+    if (note) *note = "no ES7210 on the I2C bus";
+    xSemaphoreGive(dx_mx);
+    return false;
+  }
+  if (!play_rb) play_rb = (int16_t *)heap_caps_malloc(PLAY_N * 2, MALLOC_CAP_SPIRAM);
+  if (!cap_rb) cap_rb = (int16_t *)heap_caps_malloc(CAP_N * 4, MALLOC_CAP_SPIRAM);
+  if (!play_rb || !cap_rb) {
+    if (note) *note = "no memory for the rings";
+    xSemaphoreGive(dx_mx);
+    return false;
+  }
+  if (!Radio_I2sRelease()) {
+    if (note) *note = "the radio did not let go of I2S0";
+    xSemaphoreGive(dx_mx);
+    return false;
+  }
+  i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  chan.dma_desc_num = 6;
+  chan.dma_frame_num = DX_BLOCK;
+  chan.auto_clear = true;  // silence if the pump is late
+  if (i2s_new_channel(&chan, &dx_tx, &dx_rx) != ESP_OK) {
+    dx_tx = dx_rx = nullptr;
+    return bail("i2s_new_channel (duplex) failed");
+  }
+  i2s_std_config_t std = {
+    .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(MIC_RATE),
+    .slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
+    .gpio_cfg = {
+      .mclk = (gpio_num_t)MIC_MCLK_PIN,
+      .bclk = (gpio_num_t)MIC_BCLK_PIN,
+      .ws = (gpio_num_t)MIC_WS_PIN,
+      .dout = (gpio_num_t)SPK_DOUT_PIN,
+      .din = I2S_GPIO_UNUSED,
+      .invert_flags = {},
+    },
+  };
+  std.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+  std.slot_cfg.slot_bit_width = I2S_SLOT_BIT_WIDTH_32BIT;  // 64 BCLK a frame, room for the four TDM slots coming in
+  i2s_tdm_config_t tdm = {
+    .clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(MIC_RATE),
+    .slot_cfg = I2S_TDM_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO,
+                                                    (i2s_tdm_slot_mask_t)(I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3)),
+    .gpio_cfg = {
+      .mclk = (gpio_num_t)MIC_MCLK_PIN,
+      .bclk = (gpio_num_t)MIC_BCLK_PIN,
+      .ws = (gpio_num_t)MIC_WS_PIN,
+      .dout = I2S_GPIO_UNUSED,
+      .din = (gpio_num_t)MIC_DIN_PIN,
+      .invert_flags = {},
+    },
+  };
+  tdm.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+  tdm.clk_cfg.bclk_div = 4;  // 256 fs / 64 BCLK
+  esp_err_t e1 = i2s_channel_init_std_mode(dx_tx, &std);
+  esp_err_t e2 = i2s_channel_init_tdm_mode(dx_rx, &tdm);
+  esp_err_t e3 = e1 == ESP_OK ? i2s_channel_enable(dx_tx) : e1;
+  esp_err_t e4 = e2 == ESP_OK ? i2s_channel_enable(dx_rx) : e2;
+  if (e1 != ESP_OK || e2 != ESP_OK || e3 != ESP_OK || e4 != ESP_OK)
+    return bail(String("duplex init: tx ") + esp_err_to_name(e1) + "/" + esp_err_to_name(e3) + ", rx " + esp_err_to_name(e2) + "/" +
+                esp_err_to_name(e4));
+  adcBegin(gain_db, note, true, ref_gain_db);  // the ADC wants MCLK running while it starts
+  play_w = play_r = cap_w = cap_r = 0;
+  play_flush = false;
+  cap_lost = dx_blocks = 0;
+  dx_run = true;
+  if (xTaskCreatePinnedToCore(dxPump, "dxpump", 4096, nullptr, 6, &dx_task, 1) != pdPASS) {
+    dx_run = false;
+    dx_task = nullptr;
+    return bail("no pump task");
+  }
+  xSemaphoreGive(dx_mx);
+  return true;
+}
+
+bool Mic_DuplexRunning() { return dx_run; }
+
+void Mic_DuplexStop()
+{
+  if (!dx_mx) return;
+  xSemaphoreTake(dx_mx, portMAX_DELAY);
+  if (dx_tx) {
+    dx_run = false;
+    for (int i = 0; i < 50 && dx_task; i++) delay(5);  // the pump ends its block (<= 15 ms, 100 ms at worst)
+    dxFree();
+    Radio_I2sReclaim();
+  }
+  xSemaphoreGive(dx_mx);
+}
+
+int Mic_PlayPush(const int16_t *mono, int n, int volume_pct, uint32_t timeout_ms)
+{
+  if (!dx_run) return 0;
+  int32_t k = volume_pct * volume_pct * 32768 / 10000;  // the same square law as the radio
+  uint32_t t0 = millis();
+  int done = 0;
+  while (done < n && dx_run) {
+    uint32_t room = PLAY_N - (play_w - __atomic_load_n(&play_r, __ATOMIC_ACQUIRE));
+    if (!room) {
+      if (millis() - t0 > timeout_ms) break;
+      delay(5);
+      continue;
+    }
+    int m = min<uint32_t>(room, n - done);
+    for (int i = 0; i < m; i++) play_rb[(play_w + i) % PLAY_N] = (int16_t)((mono[done + i] * k) >> 15);
+    __atomic_store_n(&play_w, play_w + m, __ATOMIC_RELEASE);
+    done += m;
+  }
+  return done;
+}
+
+int Mic_PlayPending() { return dx_run ? (int)(play_w - play_r) : 0; }
+
+void Mic_PlayFlush()
+{
+  if (!dx_run) return;
+  play_flush = true;
+  for (int i = 0; i < 10 && play_flush; i++) delay(5);
+}
+
+void Mic_CapFlush() { __atomic_store_n(&cap_r, __atomic_load_n(&cap_w, __ATOMIC_ACQUIRE), __ATOMIC_RELEASE); }
+
+bool Mic_CapRead(int16_t *mic, int16_t *ref, int n, uint32_t timeout_ms)
+{
+  uint32_t t0 = millis();
+  int done = 0;
+  while (done < n) {
+    if (!dx_run) return false;
+    uint32_t have = __atomic_load_n(&cap_w, __ATOMIC_ACQUIRE) - cap_r;
+    if (!have) {
+      if (millis() - t0 > timeout_ms) return false;
+      delay(2);
+      continue;
+    }
+    int m = min<uint32_t>(have, n - done);
+    for (int i = 0; i < m; i++) {
+      uint32_t k = (cap_r + i) % CAP_N;
+      mic[done + i] = cap_rb[k * 2];
+      if (ref) ref[done + i] = cap_rb[k * 2 + 1];
+    }
+    __atomic_store_n(&cap_r, cap_r + m, __ATOMIC_RELEASE);
+    done += m;
+  }
+  return true;
+}
+
+uint32_t Mic_CapLost() { return cap_lost; }
+
+bool Mic_AdcPoke(uint8_t reg, uint8_t val) { return adc && adcWrite(reg, val); }  // PROBE
+bool Mic_AdcPeek(uint8_t reg, uint8_t &val) { return adc && adcRead(reg, val); }  // PROBE
 
 #endif

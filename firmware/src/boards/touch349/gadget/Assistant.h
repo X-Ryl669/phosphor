@@ -34,8 +34,9 @@ AssistState Assistant_State();
 uint32_t Assistant_StateMs();  // millis() when the state began
 float Assistant_Level();       // 0..1, loudness of the mic while listening, of the voice while speaking
 bool Assistant_Connecting();   // listening, but the server has not answered yet
-bool Assistant_Chat();
-void Assistant_SetClean(bool on);  // noise suppression and the voice detector on the mic (on by default)         // talk=chat and the conversation is open (the mic opens again after every answer)
+bool Assistant_Chat();            // talk=chat and the conversation is open (the mic opens again after every answer)
+void Assistant_SetClean(bool on);  // noise suppression and the voice detector on the mic (on by default)
+void Assistant_SetDuplex(bool on);  // speaker and mics at once on I2S0 (on by default); off: they take turns
 String Assistant_Heard();      // what the server understood (stt)
 String Assistant_Said();       // the sentence being spoken
 String Assistant_Code();       // the activation code

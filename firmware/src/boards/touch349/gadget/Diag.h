@@ -8,4 +8,5 @@
 
 void Diag_Begin(I2cMasterBus *bus);
 // opus_complexity >= 0 also times an Opus encode/decode run (16 kHz, 60 ms frames), its stack in PSRAM or internal RAM.
+String Diag_Duplex(int mic_db, int ref_db, int vol, const String &pokes = "");  // speaker and mics at once: is MIC3 the echo reference?
 String Diag_Report(bool mic_test, int mic_ms, int opus_complexity = -1, bool opus_psram = true);

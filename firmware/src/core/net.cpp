@@ -192,6 +192,12 @@ static void setupRoutes()
 #ifdef BOARD_TOUCH349
   // Memory in detail and the I2C bus; ?mic=1 (&ms=1000) also records from the microphone (radio off)
   server.on("/diag", HTTP_GET, []() {
+    if (server.arg("duplex") == "1") {  // ?duplex=1&mic=30&ref=0&vol=40: speaker and mics at once (radio off)
+      server.send(200, "application/json",
+                  Diag_Duplex(server.hasArg("mic") ? server.arg("mic").toInt() : 30, server.hasArg("ref") ? server.arg("ref").toInt() : 0,
+                              server.hasArg("vol") ? server.arg("vol").toInt() : 40, server.arg("w")) + "\n");
+      return;
+    }
     server.send(200, "application/json", Diag_Report(server.arg("mic") == "1", server.hasArg("ms") ? server.arg("ms").toInt() : 1000,
                                                      server.hasArg("opus") ? server.arg("opus").toInt() : -1, server.arg("stack") != "internal") + "\n");
   });

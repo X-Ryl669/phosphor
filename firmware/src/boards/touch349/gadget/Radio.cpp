@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Radio.h"
+#include "Mic.h"
 #include <Audio.h>
 #include <math.h>
 
@@ -389,6 +390,14 @@ static void applyVolume()
 static void connect(int idx)
 {
   if (idx >= 0) station = idx;
+  if (!audio->getTxHandle()) {  // the assistant's full duplex holds I2S0: the radio takes it back
+    Mic_DuplexStop();
+    if (!audio->reclaimI2S()) {
+      Serial.println("radio: I2S0 not free (no DMA memory?)");
+      rstate = RadioState::Failed;
+      return;
+    }
+  }
   rstate = RadioState::Connecting;
   xSemaphoreTake(title_mx, portMAX_DELAY);
   title[0] = 0;
@@ -451,7 +460,7 @@ static void radioTask(void *)
       delay(15);
       continue;
     }
-    if (beepActive() && !audio->isRunning()) {
+    if (beepActive() && !audio->isRunning() && audio->getTxHandle()) {
       if (!amp_on) {
         amp(true);
         amp_on = true;
@@ -648,7 +657,7 @@ bool Radio_PcmBegin()
 
 void Radio_PcmWrite(const int16_t *mono, int n)
 {
-  if (!pcm_mode || !audio) return;
+  if (!pcm_mode || !audio || !audio->getTxHandle()) return;
   static int16_t st[480 * 2];
   int v = volume_pct;
   int32_t k = v * v * 32768 / 10000;  // a square law, like the stream's volume steps
@@ -670,9 +679,24 @@ void Radio_PcmEnd()
   if (!pcm_mode) return;
   static int16_t zero[480 * 2] = {};
   size_t written = 0;
-  for (int i = 0; i < 4; i++) i2s_channel_write(audio->getTxHandle(), zero, sizeof(zero), &written, 100);  // flush the DMA
+  if (audio && audio->getTxHandle())
+    for (int i = 0; i < 4; i++) i2s_channel_write(audio->getTxHandle(), zero, sizeof(zero), &written, 100);  // flush the DMA
   pcm_mode = false;
 }
 
 bool Radio_PcmActive() { return pcm_mode; }
+
+bool Radio_I2sRelease()
+{
+  if (!ready || !audio) return false;
+  if (want_on || rstate != RadioState::Off) {
+    Radio_Stop();
+    for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
+  }
+  return audio->releaseI2S();
+}
+
+bool Radio_I2sReclaim() { return audio && audio->reclaimI2S(); }
+
+bool Radio_I2sReleased() { return audio && !audio->getTxHandle(); }
 #endif

@@ -174,6 +174,10 @@ class Audio {
 
      i2s_chan_handle_t        getRxHandle() { return m_i2s_rx_handle; }
      i2s_chan_handle_t        getTxHandle() { return m_i2s_tx_handle; }
+     // Phosphor: hand the I2S port to someone else (the assistant's full-duplex voice) and take it back. Release stops
+     // the song and deletes the channel, which frees its DMA buffers; until reclaimI2S the handle is null.
+     bool                     releaseI2S();
+     bool                     reclaimI2S();
 
     // —————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————————
 

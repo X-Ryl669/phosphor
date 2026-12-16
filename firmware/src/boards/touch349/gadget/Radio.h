@@ -60,3 +60,9 @@ bool Radio_PcmBegin();
 void Radio_PcmWrite(const int16_t *mono, int n);
 void Radio_PcmEnd();
 bool Radio_PcmActive();
+// The assistant's full-duplex voice takes the whole I2S port (speaker and mics at once): release stops the radio and
+// deletes its channel (its ~64 KB of internal DMA buffers come free); reclaim builds it again. While released the
+// radio cannot play; Radio_PcmBegin/End still keep the amplifier on and off.
+bool Radio_I2sRelease();
+bool Radio_I2sReclaim();
+bool Radio_I2sReleased();

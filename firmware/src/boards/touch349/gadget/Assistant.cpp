@@ -30,6 +30,8 @@ static constexpr int FRAME_MS = 60;
 static constexpr int FRAME = MIC_RATE * FRAME_MS / 1000;  // 960 samples up
 static constexpr int OUT_MAX = 48000 * 120 / 1000;       // a 120 ms frame down, decoded at 48 kHz
 static constexpr int MIC_GAIN_DB = 30, SOFT_GAIN = 2;  // 36 dB made a 3D printer's fan sound like a voice
+static constexpr int REF_GAIN_DB = 0;     // MIC3, the speaker's own signal: line level, ~ the digital level at 0 dB
+static constexpr uint32_t DX_IDLE_MS = 5000;  // the duplex gives I2S0 back to the radio after this long with nothing to do
 static constexpr uint32_t CONNECT_MS = 10000, ANSWER_MS = 30000, LISTEN_MAX_MS = 30000;
 static constexpr uint32_t AWAY_CLOSE_MS = 30000, ACTIVATE_POLL_MS = 5000;
 // talk=chat: the turn the server ends by itself (auto) closes the chat when nobody speaks for this long; and the
@@ -100,7 +102,7 @@ static uint32_t ws_start_ms = 0, last_use_ms = 0, left_ms = 0, act_poll_ms = 0, 
 static int ws_fails = 0;
 static OpusEncoder *enc = nullptr;
 static OpusDecoder *dec = nullptr;
-static int16_t *pcm_in = nullptr, *pcm_out = nullptr;
+static int16_t *pcm_in = nullptr, *pcm_out = nullptr, *ref_in = nullptr;
 
 // encoded frames waiting for the session (recording starts before the connection is up)
 struct Pkt {
@@ -131,6 +133,10 @@ static volatile bool vad_speech = false, vad_done = false;
 static ns_handle_t ns = nullptr;
 static vad_handle_t wvad = nullptr;
 static volatile bool clean_on = true, vad_voice = false;
+static volatile bool dx_on = true;  // full duplex (Mic_Duplex*): the voice and the mics share I2S0 at 16 kHz
+static volatile float ref_db = -99;  // the speaker's signal on MIC3 while listening
+static int dec_rate = 0;
+static uint32_t dx_idle_ms = 0;
 static volatile uint32_t clean_us = 0;
 static void vadReset()
 {
@@ -579,8 +585,20 @@ static void onMcp(const cJSON *payload)
   }
 }
 
-static void speakEnd()
+static bool duplex() { return dx_on && Mic_DuplexRunning(); }
+
+static void speakBegin()
 {
+  Radio_PcmBegin();  // the amplifier on
+  int r = duplex() ? MIC_RATE : 48000;
+  if (r != dec_rate && opus_decoder_init(dec, r, 1) == OPUS_OK) dec_rate = r;
+}
+
+// cut: drop what is still queued (an abort); otherwise let the voice finish first
+static void speakEnd(bool cut = false)
+{
+  if (cut) Mic_PlayFlush();
+  for (int i = 0; i < 100 && Mic_PlayPending() > 0; i++) delay(10);
   if (Radio_PcmActive()) Radio_PcmEnd();
   level_v = 0;
 }
@@ -636,7 +654,7 @@ static void onText(const char *txt)
       drop_audio = st == AssistState::Listening;  // a new question is being asked: drop the old answer
       if (!drop_audio) {
         put(said, "");
-        Radio_PcmBegin();
+        speakBegin();
         setState(AssistState::Speaking);
       }
     } else if (!strcmp(state, "sentence_start")) {
@@ -659,14 +677,15 @@ static void onAudio(const uint8_t *data, size_t len)
 {
   if (drop_audio || !dec) return;
   if (st == AssistState::Thinking) {  // audio before "tts start"
-    Radio_PcmBegin();
+    speakBegin();
     setState(AssistState::Speaking);
   }
   if (st != AssistState::Speaking) return;
   int n = opus_decode(dec, data, (opus_int32)len, pcm_out, OUT_MAX, 0);
   if (n <= 0) return;
   level_v = rmsLevel(pcm_out, n);
-  Radio_PcmWrite(pcm_out, n);
+  if (dec_rate == MIC_RATE) Mic_PlayPush(pcm_out, n, Radio_Volume(), 500);  // waits for room: the server's pace
+  else Radio_PcmWrite(pcm_out, n);
   last_use_ms = millis();
 }
 
@@ -748,7 +767,7 @@ static void startListening(bool by_ear)
   relisten = false;
   if (st == AssistState::Speaking) {
     if (session) sendSimple("abort");
-    speakEnd();
+    speakEnd(true);
     drop_audio = true;
   }
   if (Radio_On() || Radio_State() != RadioState::Off) {
@@ -756,7 +775,13 @@ static void startListening(bool by_ear)
     for (int i = 0; i < 100 && Radio_State() != RadioState::Off; i++) delay(10);
   }
   String note;
-  if (!Mic_Start(MIC_GAIN_DB, &note)) {
+  if (dx_on) {
+    if (!Mic_DuplexStart(MIC_GAIN_DB, REF_GAIN_DB, &note)) {
+      fail("mic: " + note);
+      return;
+    }
+    Mic_CapFlush();  // what was heard before the question
+  } else if (!Mic_Start(MIC_GAIN_DB, &note)) {
     fail("mic: " + note);
     return;
   }
@@ -789,7 +814,13 @@ static void stopListening(bool send)
 
 static void recordFrame()
 {
-  if (!Mic_ReadMono(pcm_in, FRAME, SOFT_GAIN, 200)) return;
+  if (dx_on) {
+    if (!Mic_CapRead(pcm_in, ref_in, FRAME, 200)) return;
+    for (int i = 0; i < FRAME; i++) pcm_in[i] = (int16_t)constrain(pcm_in[i] * SOFT_GAIN, -32768, 32767);
+    ref_db = rmsDb(ref_in, FRAME);
+  } else if (!Mic_ReadMono(pcm_in, FRAME, SOFT_GAIN, 200)) {
+    return;
+  }
   bool voice = true;
   if (clean_on && ns && wvad) {
     static constexpr int NS_N = MIC_RATE / 100, VAD_N = MIC_RATE * 30 / 1000;  // 10 ms (all esp_ns takes), 30 ms
@@ -822,9 +853,10 @@ static void assistTask(void *)
   dec = (OpusDecoder *)heap_caps_malloc(opus_decoder_get_size(1), MALLOC_CAP_SPIRAM);
   pcm_in = (int16_t *)heap_caps_malloc(FRAME * 2, MALLOC_CAP_SPIRAM);
   pcm_out = (int16_t *)heap_caps_malloc(OUT_MAX * 2, MALLOC_CAP_SPIRAM);
+  ref_in = (int16_t *)heap_caps_malloc(FRAME * 2, MALLOC_CAP_SPIRAM);
   q = (Pkt *)heap_caps_malloc(sizeof(Pkt) * QN, MALLOC_CAP_SPIRAM);
-  if (!enc || !dec || !pcm_in || !pcm_out || !q || opus_encoder_init(enc, MIC_RATE, 1, OPUS_APPLICATION_VOIP) != OPUS_OK ||
-      opus_decoder_init(dec, 48000, 1) != OPUS_OK) {
+  if (!enc || !dec || !pcm_in || !pcm_out || !ref_in || !q || opus_encoder_init(enc, MIC_RATE, 1, OPUS_APPLICATION_VOIP) != OPUS_OK ||
+      opus_decoder_init(dec, dec_rate = 48000, 1) != OPUS_OK) {
     fail("no memory for the voice");
     vTaskDelete(nullptr);
     return;
@@ -843,10 +875,11 @@ static void assistTask(void *)
       if (st == AssistState::Listening) stopListening(false);
       if (st == AssistState::Speaking || st == AssistState::Thinking) {
         if (session) sendSimple("abort");
-        speakEnd();
+        speakEnd(true);
         drop_audio = true;
         setState(AssistState::Ready);
       }
+      Mic_DuplexStop();  // the radio may play again
       left_ms = millis();
     }
     // press=tap: a hold counts as a tap, and letting go does nothing
@@ -859,7 +892,7 @@ static void assistTask(void *)
       want_tap = false;
       if (st == AssistState::Speaking) {  // stops the answer; the chat listens again
         if (session) sendSimple("abort");
-        speakEnd();
+        speakEnd(true);
         drop_audio = true;
         setState(AssistState::Ready);
         if (chat_open) {
@@ -914,6 +947,10 @@ static void assistTask(void *)
       relisten = false;
       if (chat_open && active) startListening(true);
     }
+    if (st == AssistState::Listening && dx_on && !Mic_DuplexRunning()) {  // the radio took I2S0 back
+      chat_open = false;
+      stopListening(false);
+    }
     if (st == AssistState::Listening) {
       recordFrame();
       if (auto_listen && listen_sent && !session) {  // the server closed while we listened
@@ -952,6 +989,16 @@ static void assistTask(void *)
       setState(AssistState::Ready);
     }
     if (later_name.length() && st == AssistState::Ready) runLaterNow();
+    // the duplex keeps I2S0 between the turns of a chat, then hands it back to the radio
+    bool dx_busy = st == AssistState::Listening || st == AssistState::Speaking || st == AssistState::Thinking || relisten || chat_open;
+    if (!Mic_DuplexRunning() || dx_busy) {
+      dx_idle_ms = 0;
+    } else if (!dx_idle_ms) {
+      dx_idle_ms = millis() | 1;
+    } else if (millis() - dx_idle_ms > DX_IDLE_MS) {
+      Mic_DuplexStop();
+      dx_idle_ms = 0;
+    }
     // close the connection a while after the page was left
     if (ws_wanted && !active && st == AssistState::Ready && millis() - left_ms > AWAY_CLOSE_MS) wsClose();
     bool busy = st == AssistState::Listening || st == AssistState::Speaking || connecting;
@@ -1022,6 +1069,8 @@ float Assistant_Level() { return level_v; }
 bool Assistant_Connecting() { return connecting; }
 bool Assistant_Chat() { return chat_open; }
 void Assistant_SetClean(bool on) { clean_on = on; }
+
+void Assistant_SetDuplex(bool on) { dx_on = on; }
 String Assistant_Heard() { return mx ? get(heard) : String(); }
 String Assistant_Said() { return mx ? get(said) : String(); }
 String Assistant_Code() { return mx ? get(act_code) : String(); }
@@ -1045,6 +1094,10 @@ String Assistant_Json()
   cJSON_AddBoolToObject(o, "voice", vad_voice);
   cJSON_AddBoolToObject(o, "clean", clean_on && ns && wvad);
   cJSON_AddNumberToObject(o, "clean_us", clean_us);
+  cJSON_AddBoolToObject(o, "duplex", dx_on);
+  cJSON_AddBoolToObject(o, "duplex_running", Mic_DuplexRunning());
+  cJSON_AddNumberToObject(o, "ref_db", round(ref_db * 10) / 10);
+  cJSON_AddNumberToObject(o, "cap_lost", Mic_CapLost());
   cJSON_AddStringToObject(o, "talk", settings::assistChat() ? "chat" : "single");
   cJSON_AddStringToObject(o, "press", settings::assistTap() ? "tap" : "hold");
   cJSON_AddStringToObject(o, "client_id", client_id.c_str());
