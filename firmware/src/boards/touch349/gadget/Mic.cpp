@@ -224,19 +224,27 @@ void Mic_Stop()
 static constexpr int DX_BLOCK = 240;                 // 15 ms
 static constexpr int PLAY_N = MIC_RATE / 2;          // 0.5 s queued for the speaker
 static constexpr int CAP_N = MIC_RATE;               // 1 s of mic and reference pairs
+static constexpr int PUMP_STACK = 4096;
 static i2s_chan_handle_t dx_tx = nullptr, dx_rx = nullptr;
 static SemaphoreHandle_t dx_mx = nullptr;
 static TaskHandle_t dx_task = nullptr;
-static volatile bool dx_run = false;
+static volatile bool dx_run = false, dx_parked = true;
 static int16_t *play_rb = nullptr, *cap_rb = nullptr;  // PSRAM; cap_rb holds pairs (mic1, ref)
 static volatile uint32_t play_w = 0, play_r = 0, cap_w = 0, cap_r = 0;  // free-running counters, one writer each
 static volatile uint32_t cap_lost = 0, dx_blocks = 0;
 static volatile bool play_flush = false;
 
+// Made once and never deleted (its stack is static and reused): while the duplex is off it sleeps on a notification.
 static void dxPump(void *)
 {
   static int16_t st[DX_BLOCK * 2], fr[DX_BLOCK * 4];
-  while (dx_run) {
+  for (;;) {
+    dx_parked = false;  // before the check: a stop that saw "parked" knows the channels are not touched
+    if (!dx_run) {
+      dx_parked = true;
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      continue;
+    }
     if (play_flush) {
       play_r = play_w;
       play_flush = false;
@@ -265,8 +273,6 @@ static void dxPump(void *)
     }
     dx_blocks++;
   }
-  dx_task = nullptr;
-  vTaskDelete(nullptr);
 }
 
 static void dxFree()
@@ -291,7 +297,7 @@ bool Mic_DuplexStart(int gain_db, int ref_gain_db, String *note)
   }
   auto bail = [&](const String &why) {
     dxFree();
-    Radio_I2sReclaim();
+    Radio_I2sReturn();
     if (note) *note = why;
     xSemaphoreGive(dx_mx);
     return false;
@@ -315,7 +321,7 @@ bool Mic_DuplexStart(int gain_db, int ref_gain_db, String *note)
     return false;
   }
   i2s_chan_config_t chan = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
-  chan.dma_desc_num = 6;
+  chan.dma_desc_num = 4;  // 60 ms each way; internal RAM is short while the assistant's TLS is open
   chan.dma_frame_num = DX_BLOCK;
   chan.auto_clear = true;  // silence if the pump is late
   if (i2s_new_channel(&chan, &dx_tx, &dx_rx) != ESP_OK) {
@@ -363,11 +369,17 @@ bool Mic_DuplexStart(int gain_db, int ref_gain_db, String *note)
   play_flush = false;
   cap_lost = dx_blocks = 0;
   dx_run = true;
-  if (xTaskCreatePinnedToCore(dxPump, "dxpump", 4096, nullptr, 6, &dx_task, 1) != pdPASS) {
-    dx_run = false;
-    dx_task = nullptr;
-    return bail("no pump task");
+  // the stack in PSRAM (internal RAM is short); the pump only moves samples and calls the I2S driver
+  if (!dx_task) {
+    static StaticTask_t tcb;
+    StackType_t *stack = (StackType_t *)heap_caps_malloc(PUMP_STACK, MALLOC_CAP_SPIRAM);
+    if (stack) dx_task = xTaskCreateStaticPinnedToCore(dxPump, "dxpump", PUMP_STACK, nullptr, 6, stack, &tcb, 1);
+    if (!dx_task) {
+      dx_run = false;
+      return bail("no pump task");
+    }
   }
+  xTaskNotifyGive(dx_task);
   xSemaphoreGive(dx_mx);
   return true;
 }
@@ -380,9 +392,11 @@ void Mic_DuplexStop()
   xSemaphoreTake(dx_mx, portMAX_DELAY);
   if (dx_tx) {
     dx_run = false;
-    for (int i = 0; i < 50 && dx_task; i++) delay(5);  // the pump ends its block (<= 15 ms, 100 ms at worst)
+    for (int i = 0; i < 50 && !dx_parked; i++) delay(5);  // the pump ends its block (<= 15 ms, 100 ms at worst)
     dxFree();
-    Radio_I2sReclaim();
+    Radio_I2sReturn();
+    Serial.printf("mic: duplex off, internal free %u, min %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                  (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
   }
   xSemaphoreGive(dx_mx);
 }
@@ -390,7 +404,8 @@ void Mic_DuplexStop()
 int Mic_PlayPush(const int16_t *mono, int n, int volume_pct, uint32_t timeout_ms)
 {
   if (!dx_run) return 0;
-  int32_t k = volume_pct * volume_pct * 32768 / 10000;  // the same square law as the radio
+  // the same square law as the radio, 2 dB lower: at full volume the reference (MIC3, at its lowest gain) clipped
+  int32_t k = volume_pct * volume_pct * 26000 / 10000;
   uint32_t t0 = millis();
   int done = 0;
   while (done < n && dx_run) {
@@ -445,7 +460,14 @@ bool Mic_CapRead(int16_t *mic, int16_t *ref, int n, uint32_t timeout_ms)
 
 uint32_t Mic_CapLost() { return cap_lost; }
 
-bool Mic_AdcPoke(uint8_t reg, uint8_t val) { return adc && adcWrite(reg, val); }  // PROBE
-bool Mic_AdcPeek(uint8_t reg, uint8_t &val) { return adc && adcRead(reg, val); }  // PROBE
+int Mic_CapAvail() { return dx_run ? (int)(__atomic_load_n(&cap_w, __ATOMIC_ACQUIRE) - cap_r) : 0; }
+
+bool Mic_SetGain(int db)  // MIC1 and MIC2, live
+{
+  uint8_t g = 0x10 | gainCode(db);
+  return adc && adcWrite(0x43, g) && adcWrite(0x44, g);
+}
+
+bool Mic_AdcPoke(uint8_t reg, uint8_t val) { return adc && adcWrite(reg, val); }  // /diag?duplex=1&w=RRVV: tries on the ES7210
 
 #endif

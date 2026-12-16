@@ -7,6 +7,7 @@
 #include <WebSocketsClient.h>
 #include <WiFi.h>
 #include <cJSON.h>
+#include <esp_aec.h>
 #include <esp_heap_caps.h>
 #include <esp_ns.h>
 #include <esp_random.h>
@@ -137,6 +138,20 @@ static volatile bool dx_on = true;  // full duplex (Mic_Duplex*): the voice and 
 static volatile float ref_db = -99;  // the speaker's signal on MIC3 while listening
 static int dec_rate = 0;
 static uint32_t dx_idle_ms = 0;
+// Echo canceller on the duplex: MIC1 against MIC3 (the speaker's own signal), 32 ms chunks, its memory in PSRAM
+// (12.6 KB of internal RAM stay in use while it lives: it is made when the duplex starts and freed when it stops).
+static volatile bool aec_on = true;
+static aec_handle_t *aec = nullptr;
+static int aec_n = 0;
+static int16_t *aec_mic = nullptr, *aec_ref = nullptr, *aec_out = nullptr;
+static constexpr int CLEAN_N = 960 * 4;  // what the canceller gave, waiting for the encoder
+static int16_t *clean_rb = nullptr;
+static uint32_t clean_w = 0, clean_r = 0;
+static double erle_in = 0, erle_out = 0;  // mic energy before and after, while the speaker plays
+static volatile float erle_db = 0, aec_ms = 0, mic_play_db = -99;
+static volatile uint32_t mic_clip = 0, ref_clip = 0;
+static volatile bool want_free = false;  // the radio needs memory: close the idle connection
+static void freeForRadio() { want_free = true; }
 static volatile uint32_t clean_us = 0;
 static void vadReset()
 {
@@ -587,14 +602,112 @@ static void onMcp(const cJSON *payload)
 
 static bool duplex() { return dx_on && Mic_DuplexRunning(); }
 
+// The mics' gain while the voice plays: lower as the volume goes up, so the echo does not clip (a clipped echo is
+// not the reference any more and the canceller cannot take it away). 12 dB at full volume, 30 dB from ~30 %.
+static int speakGain()
+{
+  int v = max(Radio_Volume(), 1);
+  return constrain((int)lroundf(12 - 40 * log10f(v / 100.0f)), 0, MIC_GAIN_DB);
+}
+
 static void speakBegin()
 {
   Radio_PcmBegin();  // the amplifier on
+  if (duplex()) Mic_SetGain(speakGain());
+  erle_in = erle_out = 0;
+  mic_clip = ref_clip = 0;
   int r = duplex() ? MIC_RATE : 48000;
   if (r != dec_rate && opus_decoder_init(dec, r, 1) == OPUS_OK) dec_rate = r;
 }
 
 // cut: drop what is still queued (an abort); otherwise let the voice finish first
+static void aecDown()
+{
+  if (aec) aec_destroy(aec);
+  aec = nullptr;
+}
+
+static void aecUp()
+{
+  if (aec || !aec_on) return;
+  aec_config_t c = {};
+  c.mic_num = 1;
+  c.ref_num = 1;
+  c.out_num = 1;
+  c.filter_length = 4;
+  c.sample_rate = MIC_RATE;
+  c.caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+  // FD: made for full duplex (xiaozhi's choice on this board): ~13 dB at once, ~45 dB once settled, on a real answer.
+  // SR_LOW_COST costs half the time but made the echo louder in the first seconds (-14 dB) and reached only ~11 dB.
+  c.mode = AEC_MODE_FD_LOW_COST;  // ~13 ms a 32 ms chunk from PSRAM
+  c.nlp_level = AEC_NLP_LEVEL_NORMAL;
+  size_t before = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+  aec = aec_create_from_config(&c);
+  if (!aec) {
+    Serial.println("assistant: echo canceller not made");
+    return;
+  }
+  aec_n = aec_get_chunksize(aec);
+  if (aec_n > 1024) aecDown();
+  Serial.printf("assistant: echo canceller on, %d-sample chunks, %u B internal, free %u, min %u\n", aec_n,
+                (unsigned)(before - heap_caps_get_free_size(MALLOC_CAP_INTERNAL)), (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+}
+
+// Moves what the duplex heard through the echo canceller into clean_rb. Runs all the time the duplex does, also while
+// the voice plays: the canceller learns the echo from there.
+static void capPump()
+{
+  if (!Mic_DuplexRunning()) return;
+  if (!clean_rb) clean_rb = (int16_t *)heap_caps_malloc(CLEAN_N * 2, MALLOC_CAP_SPIRAM);
+  if (!aec_mic) {
+    aec_mic = (int16_t *)heap_caps_aligned_calloc(16, 1024 * 3, 2, MALLOC_CAP_SPIRAM);
+    aec_ref = aec_mic ? aec_mic + 1024 : nullptr;
+    aec_out = aec_mic ? aec_mic + 2048 : nullptr;
+  }
+  if (!clean_rb || !aec_mic) return;
+  // made once the connection is up: a TLS handshake next to it took internal RAM down to 9 KB. Only an answer needs
+  // it, and an answer comes over that connection.
+  if (!aec && session && !connecting) aecUp();
+  int n = aec ? aec_n : 512;
+  while (Mic_CapAvail() >= n) {
+    if (!Mic_CapRead(aec_mic, aec_ref, n, 10)) return;
+    double ri = 0;
+    for (int i = 0; i < n; i++) ri += (double)aec_ref[i] * aec_ref[i];
+    ref_db = ri > 0 ? 10 * log10(ri / n) - 90.3 : -99;
+    if (aec) {
+      uint32_t t0 = micros();
+      aec_process(aec, aec_mic, aec_ref, aec_out);
+      aec_ms = aec_ms * 0.9f + (micros() - t0) / 1000.0f * 0.1f;
+    } else {
+      memcpy(aec_out, aec_mic, n * 2);
+    }
+    if (ref_db > -50) {  // the speaker plays: how much of its echo went away
+      double mi = 0;
+      for (int i = 0; i < n; i++) {
+        mi += (double)aec_mic[i] * aec_mic[i];
+        if (abs(aec_mic[i]) > 32000) mic_clip++;
+        if (abs(aec_ref[i]) > 32000) ref_clip++;
+        erle_in += (double)aec_mic[i] * aec_mic[i];
+        erle_out += (double)aec_out[i] * aec_out[i];
+      }
+      if (erle_out > 0) erle_db = 10 * log10(erle_in / erle_out);
+      mic_play_db = mi > 0 ? 10 * log10(mi / n) - 90.3 : -99;
+    }
+    for (int i = 0; i < n; i++) {
+      if (clean_w - clean_r >= (uint32_t)CLEAN_N) clean_r++;  // nobody reads (the voice plays): drop the oldest
+      clean_rb[clean_w++ % CLEAN_N] = aec_out[i];
+    }
+  }
+}
+
+static bool cleanRead(int16_t *dst, int n)
+{
+  if (clean_w - clean_r < (uint32_t)n) return false;
+  for (int i = 0; i < n; i++) dst[i] = clean_rb[clean_r++ % CLEAN_N];
+  return true;
+}
+
 static void speakEnd(bool cut = false)
 {
   if (cut) Mic_PlayFlush();
@@ -693,6 +806,8 @@ static void wsEvent(WStype_t type, uint8_t *payload, size_t length)
 {
   switch (type) {
     case WStype_CONNECTED:
+      Serial.printf("assistant: connected, internal free %u, min %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
       ws_open = true;
       sendHello();
       break;
@@ -780,7 +895,9 @@ static void startListening(bool by_ear)
       fail("mic: " + note);
       return;
     }
+    Mic_SetGain(MIC_GAIN_DB);  // the voice may have lowered it
     Mic_CapFlush();  // what was heard before the question
+    clean_r = clean_w;
   } else if (!Mic_Start(MIC_GAIN_DB, &note)) {
     fail("mic: " + note);
     return;
@@ -815,9 +932,12 @@ static void stopListening(bool send)
 static void recordFrame()
 {
   if (dx_on) {
-    if (!Mic_CapRead(pcm_in, ref_in, FRAME, 200)) return;
+    capPump();
+    if (!cleanRead(pcm_in, FRAME)) {
+      delay(4);
+      return;
+    }
     for (int i = 0; i < FRAME; i++) pcm_in[i] = (int16_t)constrain(pcm_in[i] * SOFT_GAIN, -32768, 32767);
-    ref_db = rmsDb(ref_in, FRAME);
   } else if (!Mic_ReadMono(pcm_in, FRAME, SOFT_GAIN, 200)) {
     return;
   }
@@ -947,6 +1067,17 @@ static void assistTask(void *)
       relisten = false;
       if (chat_open && active) startListening(true);
     }
+    if (want_free) {
+      want_free = false;
+      bool busy = st == AssistState::Listening || st == AssistState::Speaking || st == AssistState::Thinking || chat_open;
+      if (!busy && ws_wanted) {
+        Serial.println("assistant: connection closed, the radio needs the memory");
+        wsClose();
+        retry_ms = millis() + 60000;  // not opened again at once by the page
+      }
+    }
+    if (st != AssistState::Listening) capPump();  // the canceller keeps learning while the voice plays
+    if (aec && !Mic_DuplexRunning()) aecDown();  // 12.6 KB of internal RAM back
     if (st == AssistState::Listening && dx_on && !Mic_DuplexRunning()) {  // the radio took I2S0 back
       chat_open = false;
       stopListening(false);
@@ -1013,6 +1144,7 @@ static void assistTask(void *)
 void Assistant_Begin()
 {
   mx = xSemaphoreCreateMutex();
+  Radio_SetMemoryHelper(freeForRadio);
   cmd_done_sem = xSemaphoreCreateBinary();
   Preferences prefs;
   prefs.begin("assist", false);
@@ -1071,6 +1203,10 @@ bool Assistant_Chat() { return chat_open; }
 void Assistant_SetClean(bool on) { clean_on = on; }
 
 void Assistant_SetDuplex(bool on) { dx_on = on; }
+
+void Assistant_SetAec(bool on) { aec_on = on; }
+
+
 String Assistant_Heard() { return mx ? get(heard) : String(); }
 String Assistant_Said() { return mx ? get(said) : String(); }
 String Assistant_Code() { return mx ? get(act_code) : String(); }
@@ -1098,6 +1234,12 @@ String Assistant_Json()
   cJSON_AddBoolToObject(o, "duplex_running", Mic_DuplexRunning());
   cJSON_AddNumberToObject(o, "ref_db", round(ref_db * 10) / 10);
   cJSON_AddNumberToObject(o, "cap_lost", Mic_CapLost());
+  cJSON_AddBoolToObject(o, "aec", aec != nullptr);
+  cJSON_AddNumberToObject(o, "mic_play_db", round(mic_play_db * 10) / 10);
+  cJSON_AddNumberToObject(o, "mic_clip", mic_clip);
+  cJSON_AddNumberToObject(o, "ref_clip", ref_clip);
+  cJSON_AddNumberToObject(o, "erle_db", round(erle_db * 10) / 10);
+  cJSON_AddNumberToObject(o, "aec_ms", round(aec_ms * 100) / 100);
   cJSON_AddStringToObject(o, "talk", settings::assistChat() ? "chat" : "single");
   cJSON_AddStringToObject(o, "press", settings::assistTap() ? "tap" : "hold");
   cJSON_AddStringToObject(o, "client_id", client_id.c_str());

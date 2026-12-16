@@ -1613,6 +1613,8 @@ String Gadget_Command(const String &name, const String &arg)
     else if (arg == "tap") Assistant_Tap();
     else if (arg == "ns0" || arg == "ns1") Assistant_SetClean(arg == "ns1");
     else if (arg == "dx0" || arg == "dx1") Assistant_SetDuplex(arg == "dx1");
+    else if (arg == "aec0" || arg == "aec1") Assistant_SetAec(arg == "aec1");
+
     return Assistant_Json();
   }
   if (name == "touch") {  // "tap,x,y" or "hold,x,y" in screen pixels: a gesture without a finger (screenshots, tests)

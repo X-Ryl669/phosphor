@@ -39,3 +39,5 @@ void Mic_PlayFlush();   // drops what is queued (an answer cut short)
 bool Mic_CapRead(int16_t *mic, int16_t *ref, int n, uint32_t timeout_ms);
 void Mic_CapFlush();  // forget what was heard so far
 uint32_t Mic_CapLost();
+int Mic_CapAvail();
+bool Mic_SetGain(int db);  // MIC1 and MIC2's gain while running  // samples waiting to be read

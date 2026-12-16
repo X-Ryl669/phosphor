@@ -22,6 +22,30 @@ static i2c_master_dev_handle_t codec = nullptr;
 static void (*amp)(bool) = nullptr;
 static Audio *audio = nullptr;
 static volatile bool ready = false;
+static volatile bool i2s_lent = false;  // I2S0 handed to the duplex (Radio_I2sRelease) and not given back yet
+static void (*mem_helper)() = nullptr;  // asks the assistant to close its connection (its TLS holds ~47 KB)
+
+// The channel back from the duplex, made only when a sound needs it: its 32 KB of DMA buffers would otherwise sit
+// in internal RAM next to the assistant's TLS. Short of memory, the assistant is asked to close its connection.
+static bool ensureTx()
+{
+  if (!audio) return false;
+  if (audio->getTxHandle()) return true;
+  if (i2s_lent) Mic_DuplexStop();
+  i2s_lent = false;
+  for (int i = 0; i < 15; i++) {
+    if (audio->reclaimI2S()) {
+      Serial.printf("radio: I2S0 back, internal free %u\n", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+      return true;
+    }
+    if (i == 0 && mem_helper) mem_helper();
+    delay(100);
+  }
+  Serial.println("radio: I2S0 not free (no DMA memory)");
+  return false;
+}
+
+void Radio_SetMemoryHelper(void (*fn)()) { mem_helper = fn; }
 static volatile bool pcm_mode = false;  // the assistant's voice owns the speaker (Radio_PcmBegin)
 
 static volatile bool cmd_pending = false;
@@ -390,13 +414,9 @@ static void applyVolume()
 static void connect(int idx)
 {
   if (idx >= 0) station = idx;
-  if (!audio->getTxHandle()) {  // the assistant's full duplex holds I2S0: the radio takes it back
-    Mic_DuplexStop();
-    if (!audio->reclaimI2S()) {
-      Serial.println("radio: I2S0 not free (no DMA memory?)");
-      rstate = RadioState::Failed;
-      return;
-    }
+  if (!ensureTx()) {  // the duplex had it, and there is no memory for it now
+    rstate = RadioState::Failed;
+    return;
   }
   rstate = RadioState::Connecting;
   xSemaphoreTake(title_mx, portMAX_DELAY);
@@ -460,7 +480,7 @@ static void radioTask(void *)
       delay(15);
       continue;
     }
-    if (beepActive() && !audio->isRunning() && audio->getTxHandle()) {
+    if (beepActive() && !audio->isRunning() && ensureTx()) {
       if (!amp_on) {
         amp(true);
         amp_on = true;
@@ -650,6 +670,7 @@ bool Radio_PcmBegin()
     Radio_Stop();
     for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
   }
+  if (!Mic_DuplexRunning()) ensureTx();  // the voice through the radio's channel (the duplex has its own)
   pcm_mode = true;
   for (int i = 0; i < 10; i++) delay(5);  // the radio task switches the amplifier on
   return true;
@@ -693,10 +714,11 @@ bool Radio_I2sRelease()
     Radio_Stop();
     for (int i = 0; i < 100 && (cmd_pending || rstate != RadioState::Off); i++) delay(10);
   }
+  i2s_lent = true;
   return audio->releaseI2S();
 }
 
-bool Radio_I2sReclaim() { return audio && audio->reclaimI2S(); }
+void Radio_I2sReturn() { i2s_lent = false; }  // the channel is made again when a sound needs it
 
 bool Radio_I2sReleased() { return audio && !audio->getTxHandle(); }
 #endif

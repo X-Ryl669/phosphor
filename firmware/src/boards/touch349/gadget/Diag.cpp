@@ -292,6 +292,77 @@ String Diag_Duplex(int mic_db, int ref_db, int vol, const String &pokes)
   return s + c;
 }
 
+// Records mic and reference (stereo pairs) while the speaker plays noise (0.5 s quiet first), then runs the echo
+// canceller over the recording on the device. *pairs: PSRAM, caller frees.
+#include <esp_aec.h>
+String Diag_AecOver(int16_t *buf, int got, int mode)
+{
+  aec_config_t c = {};
+  c.mic_num = 1; c.ref_num = 1; c.out_num = 1; c.filter_length = 4; c.sample_rate = MIC_RATE;
+  c.caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT; c.mode = (aec_mode_t)mode; c.nlp_level = AEC_NLP_LEVEL_NORMAL;
+  aec_handle_t *aec = aec_create_from_config(&c);
+  String r = "aec " + String(aec ? "made" : "FAILED");
+  if (aec) {
+    int n = aec_get_chunksize(aec);
+    int16_t *m = (int16_t *)heap_caps_aligned_calloc(16, n * 3, 2, MALLOC_CAP_SPIRAM);
+    double ei = 0, eo = 0, ei2 = 0, eo2 = 0;
+    for (int p = 0; p + n <= got; p += n) {
+      for (int i = 0; i < n; i++) { m[i] = buf[(p + i) * 2]; m[n + i] = buf[(p + i) * 2 + 1]; }
+      aec_process(aec, m, m + n, m + 2 * n);
+      if (p > MIC_RATE * 6 / 10) {
+        bool late = p > got / 2;
+        for (int i = 0; i < n; i++) {
+          (late ? ei2 : ei) += (double)m[i] * m[i];
+          (late ? eo2 : eo) += (double)m[2 * n + i] * m[2 * n + i];
+        }
+      }
+    }
+    r += ", chunk " + String(n) + ", erle first half " + String(eo > 0 ? 10 * log10(ei / eo) : 0, 1) + " dB, second half " +
+         String(eo2 > 0 ? 10 * log10(ei2 / eo2) : 0, 1) + " dB, mode " + String(aec_get_mode_string(c.mode));
+    free(m);
+    aec_destroy(aec);
+  }
+  return r;
+}
+
+String Diag_DuplexRecord(int mic_db, int ref_db, int vol, int ms, int mode, int16_t **pairs, int *frames)
+{
+  *pairs = nullptr;
+  *frames = 0;
+  int total = MIC_RATE * ms / 1000;
+  int16_t *buf = (int16_t *)heap_caps_malloc(total * 4, MALLOC_CAP_SPIRAM);
+  if (!buf) return "no memory";
+  String note;
+  if (!Mic_DuplexStart(mic_db, ref_db, &note)) {
+    free(buf);
+    return note;
+  }
+  Radio_PcmBegin();
+  static int16_t out[240], mic[240], ref[240];
+  uint32_t seed = 1;
+  int got = 0, blk = 0;
+  Mic_CapFlush();
+  while (got < total) {
+    bool on = blk++ >= 33;
+    for (int i = 0; i < 240; i++) {
+      seed = seed * 1664525 + 1013904223;
+      out[i] = on ? (int16_t)((int32_t)(seed >> 16) - 32768) / 4 : 0;
+    }
+    Mic_PlayPush(out, 240, vol, 500);
+    if (!Mic_CapRead(mic, ref, 240, 200)) break;
+    for (int i = 0; i < 240 && got < total; i++, got++) {
+      buf[got * 2] = mic[i];
+      buf[got * 2 + 1] = ref[i];
+    }
+  }
+  Radio_PcmEnd();
+  Mic_DuplexStop();
+  String r = Diag_AecOver(buf, got, mode);
+  *pairs = buf;
+  *frames = got;
+  return r;
+}
+
 String Diag_Report(bool mic_test, int mic_ms, int opus_complexity, bool opus_psram)
 {
   int es7210 = -1;

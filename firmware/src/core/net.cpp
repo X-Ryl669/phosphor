@@ -192,6 +192,29 @@ static void setupRoutes()
 #ifdef BOARD_TOUCH349
   // Memory in detail and the I2C bus; ?mic=1 (&ms=1000) also records from the microphone (radio off)
   server.on("/diag", HTTP_GET, []() {
+    if (server.arg("duplex") == "rec") {  // &mic=&ref=&vol=&ms=&mode=: a WAV (mic, ref) of noise played; X-Aec: the canceller's result
+      int16_t *p = nullptr;
+      int n = 0;
+      String r = Diag_DuplexRecord(server.arg("mic").toInt(), server.arg("ref").toInt(), server.hasArg("vol") ? server.arg("vol").toInt() : 40,
+                                   server.hasArg("ms") ? server.arg("ms").toInt() : 3000, server.arg("mode").toInt(), &p, &n);
+      if (!p) {
+        server.send(500, "text/plain", r + "\n");
+        return;
+      }
+      uint32_t bytes = n * 4;
+      uint8_t h[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0, 1, 0, 2, 0,
+                        0x80, 0x3E, 0, 0, 0x00, 0xFA, 0, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0 };
+      uint32_t riff = bytes + 36;
+      memcpy(h + 4, &riff, 4);
+      memcpy(h + 40, &bytes, 4);
+      server.sendHeader("X-Aec", r);
+      server.setContentLength(bytes + 44);
+      server.send(200, "audio/wav", "");
+      server.sendContent((const char *)h, 44);
+      for (uint32_t o = 0; o < bytes; o += 4096) server.sendContent((const char *)p + o, min<uint32_t>(4096, bytes - o));
+      free(p);
+      return;
+    }
     if (server.arg("duplex") == "1") {  // ?duplex=1&mic=30&ref=0&vol=40: speaker and mics at once (radio off)
       server.send(200, "application/json",
                   Diag_Duplex(server.hasArg("mic") ? server.arg("mic").toInt() : 30, server.hasArg("ref") ? server.arg("ref").toInt() : 0,
@@ -459,6 +482,13 @@ static void startServices()
   MDNS.begin(state.name.c_str());
   MDNS.addService("http", "tcp", 80);
   MDNS.addServiceTxt("http", "tcp", "device", "phosphor");
+  // The core's first hostByName after an address arrives clears lwIP's DNS cache without lwIP's lock; a DNS query SNTP
+  // has pending then gets its answer callback in the wrong context and lwIP asserts (seen once at boot: the weather's
+  // first fetch against SNTP's lookup). One lookup here, before SNTP starts, takes that first clear while nothing waits.
+  {
+    IPAddress ip;
+    Network.hostByName("pool.ntp.org", ip);
+  }
   sntp_set_time_sync_notification_cb([](struct timeval *) {  // lwIP's task: no I2C, no printing, no waiting
     sync_wanted.fetch_or(SYNC_NTP);
   });
