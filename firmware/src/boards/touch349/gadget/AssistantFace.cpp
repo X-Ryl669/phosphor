@@ -135,12 +135,22 @@ static Content content(int max_chars)
       break;
     case AssistState::Ready:
       c.label = L("READY", "HAZIR", "PRONTO");
-      two(L("Hold the screen", "Ekrana basılı tut", "Tieni premuto"), L("and talk.", "ve konuş.", "e parla."));
+      if (settings::assistTap())
+        two(L("Tap the screen", "Ekrana dokun", "Tocca lo schermo"),
+            settings::assistChat() ? L("and let's talk.", "ve sohbet edelim.", "e parliamo.") : L("and talk.", "ve konuş.", "e parla."));
+      else
+        two(L("Hold the screen", "Ekrana basılı tut", "Tieni premuto"),
+            settings::assistChat() ? L("and let's talk.", "ve sohbet edelim.", "e parliamo.") : L("and talk.", "ve konuş.", "e parla."));
       c.foot = serverName();
       break;
     case AssistState::Listening:
-      c.label = L("LISTENING", "DİNLİYORUM", "TI ASCOLTO");
-      two(L("Go ahead...", "Konuş...", "Parla pure..."), L("Let go to send.", "Göndermek için bırak.", "Stacca per inviare."));
+      c.label = Assistant_Chat() ? L("CHAT", "SOHBET", "CHAT") : L("LISTENING", "DİNLİYORUM", "TI ASCOLTO");
+      if (Assistant_Chat())
+        two(L("Go ahead...", "Konuş...", "Parla pure..."), L("Tap to end the chat.", "Bitirmek için dokun.", "Tocca per chiudere."));
+      else if (settings::assistTap())
+        two(L("Go ahead...", "Konuş...", "Parla pure..."), L("I answer at a pause.", "Durunca cevaplarım.", "Rispondo alla pausa."));
+      else
+        two(L("Go ahead...", "Konuş...", "Parla pure..."), L("Let go to send.", "Göndermek için bırak.", "Stacca per inviare."));
       c.foot = Assistant_Connecting() ? L("connecting...", "bağlanıyor...", "connessione...") : "16 kHz - opus";
       break;
     case AssistState::Thinking: {
@@ -155,7 +165,8 @@ static Content content(int max_chars)
       c.label = L("ANSWERING", "CEVAPLIYORUM", "RISPONDO");
       String t = Assistant_Said();
       c.n = wrap(t.length() ? t : String("..."), max_chars, c.lines, 8);
-      c.foot = L("tap to stop", "durdurmak için dokun", "tocca per interrompere");
+      c.foot = Assistant_Chat() ? L("tap: interrupt", "dokun: kes", "tocca: interrompi")
+                                : L("tap to stop", "durdurmak için dokun", "tocca per interrompere");
       break;
     }
     case AssistState::Error:

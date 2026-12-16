@@ -2,8 +2,10 @@
 
 // Voice assistant over the xiaozhi protocol (xiaozhi.me by default, or an open-source server set in the settings):
 // the OTA address hands out the WebSocket and its token, or a 6-digit code that links the device to an account first.
-// Push to talk, half duplex: while the finger holds the page the mic records 16 kHz Opus frames to the server; then
-// the speaker plays the answer (Opus, decoded at 48 kHz) and the page shows what was heard and what is said.
+// Half duplex: the mic records 16 kHz Opus frames to the server, then the speaker plays the answer (Opus, decoded at
+// 48 kHz) and the page shows what was heard and what is said. press= picks how a turn starts (hold the page, or a
+// tap); talk= what follows: single = one question (with hold, letting go sends; with a tap the server hears the
+// pause), chat = the mic opens again after every answer until a tap, a goodbye or 20 s of silence ends it.
 // Everything slow runs in the assistant's own task; these calls only set flags and read the state.
 
 #include <Arduino.h>
@@ -32,6 +34,8 @@ AssistState Assistant_State();
 uint32_t Assistant_StateMs();  // millis() when the state began
 float Assistant_Level();       // 0..1, loudness of the mic while listening, of the voice while speaking
 bool Assistant_Connecting();   // listening, but the server has not answered yet
+bool Assistant_Chat();
+void Assistant_SetClean(bool on);  // noise suppression and the voice detector on the mic (on by default)         // talk=chat and the conversation is open (the mic opens again after every answer)
 String Assistant_Heard();      // what the server understood (stt)
 String Assistant_Said();       // the sentence being spoken
 String Assistant_Code();       // the activation code

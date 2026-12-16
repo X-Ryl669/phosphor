@@ -24,6 +24,8 @@ struct Values {
   uint8_t days = 0;  // alarm days, bit 0 = Monday
   String hide;    // comma list of hidden page keys
   bool assist_bot = false;  // assistant visual: KITT voice box or the bot face
+  bool talk_chat = false;   // assistant: one question per turn, or a conversation that goes on
+  bool press_tap = false;   // assistant: a tap starts, or the finger is held
   String ota = ASSIST_DEFAULT_OTA;
   RadioGroup groups[MAX_GROUPS];
   int n_groups = 0;
@@ -78,6 +80,8 @@ static String serialize(const Values &v)
   out += "short=" + String(v.short_b) + "\n";
   out += "long=" + String(v.long_b) + "\n";
   out += String("assist=") + (v.assist_bot ? "bot" : "kitt") + "\n";
+  out += String("talk=") + (v.talk_chat ? "chat" : "single") + "\n";
+  out += String("press=") + (v.press_tap ? "tap" : "hold") + "\n";
   out += "ota=" + v.ota + "\n";
   for (int i = 0; i < v.n_groups; i++) out += "group=" + v.groups[i].key + "|" + v.groups[i].name + "\n";
   for (int i = 0; i < v.n_stations; i++)
@@ -122,6 +126,8 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "short") v.short_b = val.toInt();
     else if (k == "long") v.long_b = val.toInt();
     else if (k == "assist") v.assist_bot = val.startsWith("bot");
+    else if (k == "talk") v.talk_chat = val.startsWith("chat");
+    else if (k == "press") v.press_tap = val.startsWith("tap");
     else if (k == "ota") {
       val = clean(val, 200);
       if (!val.length()) val = ASSIST_DEFAULT_OTA;
@@ -296,6 +302,8 @@ int focusMin() { return cur.focus; }
 int shortMin() { return cur.short_b; }
 int longMin() { return cur.long_b; }
 bool assistBot() { return cur.assist_bot; }
+bool assistChat() { return cur.talk_chat; }
+bool assistTap() { return cur.press_tap; }
 String assistOta() { return cur.ota; }
 int groupCount() { return cur.n_groups; }
 const RadioGroup &group(int i) { return cur.groups[constrain(i, 0, cur.n_groups - 1)]; }

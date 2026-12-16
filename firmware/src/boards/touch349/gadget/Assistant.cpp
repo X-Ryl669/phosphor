@@ -8,7 +8,9 @@
 #include <WiFi.h>
 #include <cJSON.h>
 #include <esp_heap_caps.h>
+#include <esp_ns.h>
 #include <esp_random.h>
+#include <esp_vad.h>
 #include <freertos/semphr.h>
 #include <math.h>
 #include <opus.h>
@@ -27,9 +29,17 @@ extern const uint8_t crt_bundle_end[] asm("_binary_x509_crt_bundle_end");
 static constexpr int FRAME_MS = 60;
 static constexpr int FRAME = MIC_RATE * FRAME_MS / 1000;  // 960 samples up
 static constexpr int OUT_MAX = 48000 * 120 / 1000;       // a 120 ms frame down, decoded at 48 kHz
-static constexpr int MIC_GAIN_DB = 36, SOFT_GAIN = 2;
+static constexpr int MIC_GAIN_DB = 30, SOFT_GAIN = 2;  // 36 dB made a 3D printer's fan sound like a voice
 static constexpr uint32_t CONNECT_MS = 10000, ANSWER_MS = 30000, LISTEN_MAX_MS = 30000;
 static constexpr uint32_t AWAY_CLOSE_MS = 30000, ACTIVATE_POLL_MS = 5000;
+// talk=chat: the turn the server ends by itself (auto) closes the chat when nobody speaks for this long; and the
+// pause after the answer before the mic opens again (the voice's last DMA buffers, the room's echo)
+static constexpr uint32_t AUTO_IDLE_MS = 20000, RELISTEN_GAP_MS = 250;
+// The device hears the end of a question itself (press=tap, talk=chat): it follows the room's noise floor (a fan, a
+// 3D printer) and takes a frame VAD_RISE_DB above it as voice. VAD_START loud frames in a row are speech; after
+// speech, VAD_END quiet frames in a row end the question. The first VAD_SKIP frames (the ADC waking) are not judged.
+static constexpr float VAD_RISE_DB = 9, VAD_MIN_DB = -62;
+static constexpr int VAD_SKIP = 2, VAD_START = 3, VAD_END = 13;  // 60 ms frames: 180 ms of voice, 780 ms of quiet
 
 // ---------------------------------------------------------------------------------------------------------------
 // Shared state (UI thread <-> assistant task)
@@ -40,6 +50,7 @@ static volatile uint32_t st_ms = 0;
 static volatile float level_v = 0;
 static volatile bool active = false, want_press = false, want_release = false, want_tap = false, want_leave = false;
 static volatile bool connecting = false;
+static volatile bool chat_open = false;  // talk=chat: the mic opens again after every answer until it is closed
 static String heard, said, act_code, err_text;
 static String client_id, device_id;
 static char ota_url[208] = "";
@@ -70,6 +81,7 @@ static void fail(const String &why)
 {
   Serial.printf("assistant: %s\n", why.c_str());
   put(err_text, why);
+  chat_open = false;
   setState(AssistState::Error);
 }
 
@@ -80,6 +92,10 @@ static String ws_url, ws_token, session_id;
 static bool have_conn = false;
 static WebSocketsClient *ws = nullptr;
 static bool ws_wanted = false, ws_open = false, session = false, listen_sent = false, stop_pending = false, drop_audio = false;
+static bool auto_listen = false;   // this turn is ended by the device hearing a pause (see VAD_RISE_DB), not by letting go
+static bool chat_end = false;      // asked to end the chat: done when the answer has been spoken
+static bool relisten = false;      // open the mic again (chat)
+static uint32_t relisten_ms = 0;
 static uint32_t ws_start_ms = 0, last_use_ms = 0, left_ms = 0, act_poll_ms = 0, retry_ms = 0;
 static int ws_fails = 0;
 static OpusEncoder *enc = nullptr;
@@ -96,13 +112,50 @@ static Pkt *q = nullptr;
 static int q_head = 0, q_tail = 0;
 static bool q_any = false;
 
-static float rmsLevel(const int16_t *s, int n)
+static float rmsDb(const int16_t *s, int n)
 {
-  if (n <= 0) return 0;
+  if (n <= 0) return -100;
   double sq = 0;
   for (int i = 0; i < n; i++) sq += (double)s[i] * s[i];
-  float db = 10 * log10f((float)(sq / n) / (32768.0f * 32768.0f) + 1e-10f);
-  return constrain((db + 55) / 40, 0.0f, 1.0f);  // -55 dBFS = 0, -15 dBFS = 1
+  return 10 * log10f((float)(sq / n) / (32768.0f * 32768.0f) + 1e-10f);
+}
+static float dbLevel(float db) { return constrain((db + 55) / 40, 0.0f, 1.0f); }  // -55 dBFS = 0, -15 dBFS = 1
+static float rmsLevel(const int16_t *s, int n) { return dbLevel(rmsDb(s, n)); }
+
+// End of a question (see VAD_RISE_DB)
+static volatile float vad_floor = -100, vad_db = -100;
+static int vad_n = 0, vad_run = 0, vad_quiet = 0;
+static volatile bool vad_speech = false, vad_done = false;
+// Cleaning the mic (esp-sr's WebRTC parts, no models): noise suppression before Opus and the ear, and a voice detector
+// that a frame must also pass to count as loud: 10 ms blocks for the first, 30 ms for the second. /cmd assist arg=ns0|ns1.
+static ns_handle_t ns = nullptr;
+static vad_handle_t wvad = nullptr;
+static volatile bool clean_on = true, vad_voice = false;
+static volatile uint32_t clean_us = 0;
+static void vadReset()
+{
+  vad_n = vad_run = vad_quiet = 0;
+  vad_speech = vad_done = false;
+  vad_floor = vad_db = -100;
+}
+static void vadFrame(float db, bool voice)
+{
+  vad_db = db;
+  if (++vad_n <= VAD_SKIP) return;
+  if (vad_n == VAD_SKIP + 1) vad_floor = db;
+  bool loud = db > vad_floor + VAD_RISE_DB && db > VAD_MIN_DB && voice;
+  // the floor follows the room: down at once, up within a few seconds when quiet; while loud it creeps up 1.7 dB/s, so
+  // a noise that starts meanwhile (the printer's fan) becomes the floor instead of an endless voice
+  if (db < vad_floor) vad_floor += (db - vad_floor) * 0.5f;
+  else if (!loud) vad_floor += (db - vad_floor) * 0.05f;
+  else vad_floor += 0.1f;
+  if (loud) {
+    vad_quiet = 0;
+    if (++vad_run >= VAD_START) vad_speech = true;
+  } else {
+    vad_run = 0;
+    if (vad_speech && ++vad_quiet >= VAD_END) vad_done = true;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -229,6 +282,8 @@ static void sendSimple(const char *type, const char *state = nullptr)
   cJSON_AddStringToObject(o, "session_id", session_id.c_str());
   cJSON_AddStringToObject(o, "type", type);
   if (state) cJSON_AddStringToObject(o, "state", state);
+  // manual: the turn ends with "listen stop", by the finger or by the device's own ear (the server's "auto" never
+  // heard the end of a question next to a running 3D printer)
   if (!strcmp(type, "listen")) cJSON_AddStringToObject(o, "mode", "manual");
   sendJson(o);
 }
@@ -347,6 +402,10 @@ static const Tool TOOLS[] = {
     "{\"type\":\"object\",\"properties\":{}}" },
   { "self.alarm.switch", "Switch the alarm on or off (keeps its time); also stops a ringing alarm when off.",
     "{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"}},\"required\":[\"on\"]}" },
+  { "self.conversation.end",
+    "End the voice conversation: call it when the user says goodbye, that's enough, stop listening or the like. Say a "
+    "short goodbye; the device stops listening when you have finished speaking.",
+    "{\"type\":\"object\",\"properties\":{}}" },
   { "self.timer.start", "Start the countdown timer (up to 99 minutes); it beeps when done.",
     "{\"type\":\"object\",\"properties\":{\"minutes\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":99},\"seconds\":{\"type\":\"integer\",\"minimum\":0,\"maximum\":59}}}" },
   { "self.timer.stop", "Stop and reset the countdown timer.", "{\"type\":\"object\",\"properties\":{}}" },
@@ -417,6 +476,9 @@ static bool callTool(const char *name, const cJSON *args, String &text)
     if (!b) runCommand("alarm", "stop");
     runCommand("alarm", b ? "on" : "off");
     text = b ? "alarm on" : "alarm off";
+  } else if (!strcmp(name, "self.conversation.end")) {
+    chat_end = true;
+    text = chat_open ? "the device stops listening after your answer" : "the conversation is already one question at a time";
   } else if (!strcmp(name, "self.alarm.snooze")) {
     runCommand("alarm", "snooze");
     text = "alarm snoozed for ten minutes";
@@ -523,6 +585,28 @@ static void speakEnd()
   level_v = 0;
 }
 
+// An "auto" turn: the server heard the end of the question; the mic stops (it shares the speaker's clock pins).
+static void autoTurnEnd()
+{
+  Mic_Stop();
+  level_v = 0;
+  q_head = q_tail = 0;
+  setState(AssistState::Thinking);
+}
+
+// The answer is over: the chat listens again, unless it was asked to end or a radio or page change waits (the mic
+// would stop the radio; a new page leaves this one).
+static void answerDone()
+{
+  if (chat_open && (chat_end || later_name.length())) chat_open = false;
+  chat_end = false;
+  runLaterNow();
+  if (chat_open) {
+    relisten = true;
+    relisten_ms = millis() + RELISTEN_GAP_MS;
+  }
+}
+
 static void onText(const char *txt)
 {
   cJSON *o = cJSON_Parse(txt);
@@ -541,10 +625,14 @@ static void onText(const char *txt)
   } else if (!strcmp(type, "stt")) {
     const cJSON *x = cJSON_GetObjectItem(o, "text");
     if (cJSON_IsString(x)) put(heard, x->valuestring);
+    if (st == AssistState::Listening && auto_listen && cJSON_IsString(x) && *x->valuestring) autoTurnEnd();
+  } else if (!strcmp(type, "goodbye")) {  // the server ends the session (a "goodbye" said in the chat)
+    chat_open = false;
   } else if (!strcmp(type, "tts")) {
     const cJSON *s = cJSON_GetObjectItem(o, "state");
     const char *state = cJSON_IsString(s) ? s->valuestring : "";
     if (!strcmp(state, "start")) {
+      if (st == AssistState::Listening && auto_listen) autoTurnEnd();  // the answer to what was just said
       drop_audio = st == AssistState::Listening;  // a new question is being asked: drop the old answer
       if (!drop_audio) {
         put(said, "");
@@ -555,10 +643,10 @@ static void onText(const char *txt)
       const cJSON *x = cJSON_GetObjectItem(o, "text");
       if (cJSON_IsString(x) && !drop_audio) put(said, x->valuestring);
     } else if (!strcmp(state, "stop")) {
-      if (st == AssistState::Speaking) {
+      if (st == AssistState::Speaking || (st == AssistState::Thinking && auto_listen)) {
         speakEnd();
         setState(AssistState::Ready);
-        runLaterNow();
+        answerDone();
       }
       drop_audio = false;
     }
@@ -592,6 +680,7 @@ static void wsEvent(WStype_t type, uint8_t *payload, size_t length)
     case WStype_DISCONNECTED:
       if (ws_open) Serial.println("assistant: disconnected");
       ws_open = session = false;
+      chat_open = false;  // the server closed it (a goodbye) or the line dropped: the chat is over
       break;
     case WStype_TEXT: onText((const char *)payload); break;
     case WStype_BIN: onAudio(payload, length); break;
@@ -654,8 +743,9 @@ static void flushQueue()
   }
 }
 
-static void startListening()
+static void startListening(bool by_ear)
 {
+  relisten = false;
   if (st == AssistState::Speaking) {
     if (session) sendSimple("abort");
     speakEnd();
@@ -674,6 +764,8 @@ static void startListening()
   q_head = q_tail = 0;
   q_any = false;
   listen_sent = stop_pending = false;
+  auto_listen = by_ear;
+  vadReset();
   put(heard, "");
   put(said, "");
   setState(AssistState::Listening);
@@ -698,7 +790,23 @@ static void stopListening(bool send)
 static void recordFrame()
 {
   if (!Mic_ReadMono(pcm_in, FRAME, SOFT_GAIN, 200)) return;
-  level_v = rmsLevel(pcm_in, FRAME);
+  bool voice = true;
+  if (clean_on && ns && wvad) {
+    static constexpr int NS_N = MIC_RATE / 100, VAD_N = MIC_RATE * 30 / 1000;  // 10 ms (all esp_ns takes), 30 ms
+    static int16_t clean[NS_N];
+    uint32_t t0 = micros();
+    voice = false;
+    for (int i = 0; i < FRAME; i += NS_N) {
+      ns_process(ns, pcm_in + i, clean);
+      memcpy(pcm_in + i, clean, sizeof(clean));
+    }
+    for (int i = 0; i < FRAME; i += VAD_N) voice |= vad_process(wvad, pcm_in + i, MIC_RATE, 30) == VAD_SPEECH;
+    clean_us = micros() - t0;
+  }
+  vad_voice = voice;
+  float db = rmsDb(pcm_in, FRAME);
+  level_v = dbLevel(db);
+  if (auto_listen) vadFrame(db, voice);
   int nh = (q_head + 1) % QN;
   if (nh == q_tail) return;  // full: 30 s of speech without a server
   int n = opus_encode(enc, pcm_in, FRAME, q[q_head].d, sizeof(q[0].d));
@@ -722,12 +830,16 @@ static void assistTask(void *)
     return;
   }
   opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(0));
+  ns = ns_pro_create(10, 2, MIC_RATE);  // 10 ms frames only (it asserts otherwise); mode 2: the strongest
+  wvad = vad_create_with_param(VAD_MODE_3, MIC_RATE, 30, 60, 60);
+  Serial.printf("assistant: noise suppression %s, voice detector %s\n", ns ? "ok" : "FAILED", wvad ? "ok" : "FAILED");
   opus_encoder_ctl(enc, OPUS_SET_DTX(1));
   for (;;) {
     bool online = WiFi.status() == WL_CONNECTED;
     if (want_leave) {
       want_leave = false;
-      want_press = want_release = false;
+      want_press = want_release = want_tap = false;
+      chat_open = relisten = false;
       if (st == AssistState::Listening) stopListening(false);
       if (st == AssistState::Speaking || st == AssistState::Thinking) {
         if (session) sendSimple("abort");
@@ -737,13 +849,41 @@ static void assistTask(void *)
       }
       left_ms = millis();
     }
+    // press=tap: a hold counts as a tap, and letting go does nothing
+    bool by_tap = settings::assistTap();
+    if (want_press && by_tap) {
+      want_press = false;
+      want_tap = true;
+    }
     if (want_tap) {
       want_tap = false;
-      if (st == AssistState::Speaking) {
+      if (st == AssistState::Speaking) {  // stops the answer; the chat listens again
         if (session) sendSimple("abort");
         speakEnd();
         drop_audio = true;
         setState(AssistState::Ready);
+        if (chat_open) {
+          relisten = true;
+          relisten_ms = millis() + RELISTEN_GAP_MS;
+        }
+      } else if (st == AssistState::Thinking && chat_open) {  // ends the chat
+        if (session) sendSimple("abort");
+        drop_audio = true;
+        chat_open = false;
+        setState(AssistState::Ready);
+      } else if (st == AssistState::Listening && auto_listen) {
+        if (chat_open) {  // ends the chat
+          chat_open = false;
+          stopListening(false);
+        } else {
+          stopListening(true);  // single turn: send now, without waiting for the pause
+        }
+      } else if (st == AssistState::Ready && relisten) {  // between two turns: ends the chat
+        chat_open = relisten = false;
+      } else if (st == AssistState::Ready && by_tap) {
+        chat_open = settings::assistChat();
+        chat_end = false;
+        startListening(true);
       } else if (st == AssistState::Error) {
         setState(have_conn ? AssistState::Ready : AssistState::Off);
       }
@@ -757,17 +897,41 @@ static void assistTask(void *)
       act_poll_ms = millis();
       activatePoll();
     }
-    if (want_press) {
+    if (want_press) {  // press=hold
       want_press = false;
-      if (st == AssistState::Ready || st == AssistState::Speaking || st == AssistState::Thinking) startListening();
+      if (st == AssistState::Ready || st == AssistState::Speaking || st == AssistState::Thinking) {
+        bool chat = settings::assistChat();  // talk=chat: the hold opens the chat; single: push to talk
+        if (chat && !chat_open) chat_end = false;
+        chat_open = chat;
+        startListening(chat);
+      }
     }
     if (want_release) {
       want_release = false;
-      if (st == AssistState::Listening) stopListening(true);
+      if (st == AssistState::Listening && !auto_listen) stopListening(true);
+    }
+    if (relisten && st == AssistState::Ready && (int32_t)(millis() - relisten_ms) >= 0) {
+      relisten = false;
+      if (chat_open && active) startListening(true);
     }
     if (st == AssistState::Listening) {
       recordFrame();
-      if (millis() - st_ms > LISTEN_MAX_MS) stopListening(true);
+      if (auto_listen && listen_sent && !session) {  // the server closed while we listened
+        chat_open = false;
+        stopListening(false);
+      } else if (auto_listen && vad_done) {  // a pause after the question: send it
+        Serial.printf("assistant: end heard, floor %.0f dB, %.1f s\n", (float)vad_floor, (millis() - st_ms) / 1000.0f);
+        stopListening(true);
+      } else if (auto_listen && millis() - st_ms > AUTO_IDLE_MS) {
+        if (vad_speech) {  // spoken, but no pause came (a loud room): send what there is
+          stopListening(true);
+        } else {  // nobody spoke: the chat closes
+          chat_open = false;
+          stopListening(false);
+        }
+      } else if (!auto_listen && millis() - st_ms > LISTEN_MAX_MS) {
+        stopListening(true);
+      }
     }
     if (ws && ws_wanted) ws->loop();
     // keep the connection open while the page is shown, so a press can talk at once (the TLS handshake blocks ~1 s)
@@ -856,6 +1020,8 @@ AssistState Assistant_State() { return st; }
 uint32_t Assistant_StateMs() { return st_ms; }
 float Assistant_Level() { return level_v; }
 bool Assistant_Connecting() { return connecting; }
+bool Assistant_Chat() { return chat_open; }
+void Assistant_SetClean(bool on) { clean_on = on; }
 String Assistant_Heard() { return mx ? get(heard) : String(); }
 String Assistant_Said() { return mx ? get(said) : String(); }
 String Assistant_Code() { return mx ? get(act_code) : String(); }
@@ -872,6 +1038,15 @@ String Assistant_Json()
   cJSON_AddStringToObject(o, "said", Assistant_Said().c_str());
   cJSON_AddStringToObject(o, "error", Assistant_Error().c_str());
   cJSON_AddBoolToObject(o, "connected", session);
+  cJSON_AddBoolToObject(o, "chat", chat_open);
+  cJSON_AddNumberToObject(o, "mic_db", roundf(vad_db * 10) / 10);  // the ear: this frame, the room's floor, voice heard
+  cJSON_AddNumberToObject(o, "floor_db", roundf(vad_floor * 10) / 10);
+  cJSON_AddBoolToObject(o, "speech", vad_speech);
+  cJSON_AddBoolToObject(o, "voice", vad_voice);
+  cJSON_AddBoolToObject(o, "clean", clean_on && ns && wvad);
+  cJSON_AddNumberToObject(o, "clean_us", clean_us);
+  cJSON_AddStringToObject(o, "talk", settings::assistChat() ? "chat" : "single");
+  cJSON_AddStringToObject(o, "press", settings::assistTap() ? "tap" : "hold");
   cJSON_AddStringToObject(o, "client_id", client_id.c_str());
   char *s = cJSON_PrintUnformatted(o);
   String out = s ? s : "{}";

@@ -1611,6 +1611,7 @@ String Gadget_Command(const String &name, const String &arg)
     if (arg == "press") Assistant_PressStart();
     else if (arg == "release") Assistant_PressEnd();
     else if (arg == "tap") Assistant_Tap();
+    else if (arg == "ns0" || arg == "ns1") Assistant_SetClean(arg == "ns1");
     return Assistant_Json();
   }
   if (name == "touch") {  // "tap,x,y" or "hold,x,y" in screen pixels: a gesture without a finger (screenshots, tests)

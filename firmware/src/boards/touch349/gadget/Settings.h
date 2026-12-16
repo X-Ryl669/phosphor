@@ -18,6 +18,8 @@
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 //   assist=kitt             assistant look: kitt (voice box and scanner) | bot (a face)
+//   talk=single             assistant: single (one question, then it waits) | chat (it listens again after every answer)
+//   press=hold              assistant: hold (keep the finger on the screen) | tap (one touch starts)
 //   ota=https://api.tenclass.net/xiaozhi/ota/   assistant server (xiaozhi OTA address; an open-source server's works too)
 
 #include <Arduino.h>
@@ -73,6 +75,8 @@ int longMin();
 // Voice assistant (xiaozhi protocol).
 #define ASSIST_DEFAULT_OTA "https://api.tenclass.net/xiaozhi/ota/"
 bool assistBot();
+bool assistChat();  // talk=chat
+bool assistTap();   // press=tap
 String assistOta();
 
 int groupCount();
