@@ -27,11 +27,6 @@ static const char *WEEKDAYS_IT[] = { "Domenica", "Lunedì", "Martedì", "Mercole
 static const char *MONTHS_IT[] = { "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
                                 "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre" };
 
-// Largest first; the message page picks the biggest one that fits.
-static const uint8_t *MESSAGE_FONTS[] = { u8g2_font_helvB24_te, u8g2_font_helvB18_te, u8g2_font_helvB14_te,
-                                          u8g2_font_helvB12_te, u8g2_font_helvR10_te };
-#define MAX_LINES 8
-
 static int weekday(int y, int m, int d)
 {
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
@@ -175,90 +170,6 @@ static void drawInfoPage(const DateTime &now)
   u8g2->drawUTF8(MARGIN, 160, L("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi", "Dokun: sonraki sayfa · PWR: ekran aç/kapa · BOOT: parlaklık, 5 sn: Wi-Fi sıfırla", "Tocca: pagina succ. · PWR: schermo on/off · BOOT: luminosità, 5 s: reset Wi-Fi"));
 }
 
-// Word-wraps text for the current font. Returns the line count, or -1 if it needs more than max_lines.
-static int wrapText(const String &text, int max_w, String *lines, int max_lines)
-{
-  int count = 0;
-  String line;
-  int n = text.length();
-  int i = 0;
-  while (true) {
-    int j = i;
-    while (j < n && text[j] != ' ' && text[j] != '\n') {
-      j++;
-    }
-    String word = text.substring(i, j);
-    String candidate = line.length() ? line + " " + word : word;
-    if (!line.length() || u8g2->getUTF8Width(candidate.c_str()) <= max_w) {
-      line = candidate;
-    } else {
-      if (count >= max_lines) {
-        return -1;
-      }
-      lines[count++] = line;
-      line = word;
-    }
-    if (j >= n || text[j] == '\n') {
-      if (count >= max_lines) {
-        return -1;
-      }
-      lines[count++] = line;
-      line = "";
-      if (j >= n) {
-        break;
-      }
-    }
-    i = j + 1;
-  }
-  return count;
-}
-
-static void drawMessagePage()
-{
-  int top = 14;
-  if (state.message_title.length()) {
-    drawHeader(state.message_title.c_str());
-    top = 46;
-  }
-  const int bottom = 148;
-  const int max_w = W - 2 * MARGIN;
-
-  String lines[MAX_LINES];
-  int count = 0;
-  int line_h = 0;
-  const int font_count = sizeof(MESSAGE_FONTS) / sizeof(MESSAGE_FONTS[0]);
-  for (int f = 0; f < font_count; f++) {
-    u8g2->setFont(MESSAGE_FONTS[f]);
-    line_h = u8g2->getAscent() - u8g2->getDescent() + 6;
-    int max_lines = min((bottom - top) / line_h, MAX_LINES);
-    count = wrapText(state.message, max_w, lines, max_lines);
-    bool fits = count > 0;
-    for (int k = 0; fits && k < count; k++) {
-      fits = u8g2->getUTF8Width(lines[k].c_str()) <= max_w;
-    }
-    if (fits || f == font_count - 1) {
-      if (count < 0) {
-        count = max_lines;  // smallest font still too long: show what fits
-      }
-      break;
-    }
-  }
-
-  int block_h = count * line_h;
-  int y = top + ((bottom - top) - block_h) / 2 + u8g2->getAscent();
-  for (int k = 0; k < count; k++) {
-    if (count <= 2) {
-      drawCentered(y, lines[k].c_str());
-    } else {
-      u8g2->drawUTF8(MARGIN, y, lines[k].c_str());
-    }
-    y += line_h;
-  }
-
-  u8g2->setFont(u8g2_font_6x13_te);
-  drawCentered(166, L("Tap: back to the clock", "Dokun: saate dön", "Tocca: torna all'ora"));
-}
-
 void Touch349Board::render(const DateTime &now)
 {
   if (Gadget_Draws(state.mode)) {
@@ -276,7 +187,6 @@ void Touch349Board::render(const DateTime &now)
   switch (state.mode) {
     case Mode::Clock: drawClockPage(now); break;
     case Mode::Info: drawInfoPage(now); break;
-    case Mode::Message: drawMessagePage(); break;
     default: break;
   }
   u8g2->sendBuffer();

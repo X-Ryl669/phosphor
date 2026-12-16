@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phosphor: pagina Messaggio</title>
+<style>
+:root {
+  --bg: oklch(0.16 0.006 200); --panel: oklch(0.2 0.008 200); --line: oklch(0.3 0.01 200);
+  --text: oklch(0.92 0.008 200); --dim: oklch(0.7 0.012 200); --accent: oklch(0.82 0.13 190);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1340px; margin: 0 auto; padding: 28px 16px 100px; }
+h1 { font: 600 15px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
+.lead { margin: 0 0 6px; color: var(--dim); max-width: 82ch; }
+nav { position: sticky; top: 0; z-index: 2; background: color-mix(in oklch, var(--bg) 92%, transparent); backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line); margin: 14px -16px 8px; padding: 10px 16px; display: flex; gap: 10px 22px; flex-wrap: wrap; align-items: center; }
+nav a { color: var(--dim); text-decoration: none; font: 500 13px/1.6 var(--mono); }
+nav a:hover { color: var(--text); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { font: 500 13px/1 var(--mono); color: var(--dim); background: transparent; border: 0; padding: 9px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.spacer { flex: 1; }
+section { padding: 30px 0 8px; border-bottom: 1px solid var(--line); }
+h2 { font: 600 26px/1.1 var(--mono); margin: 0; }
+.desc { color: var(--dim); max-width: 85ch; margin: 8px 0 18px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); gap: 18px 22px; }
+figure { margin: 0; }
+figcaption { font: 12px/1.4 var(--mono); color: var(--dim); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+canvas { display: block; width: 100%; aspect-ratio: 640 / 172; image-rendering: pixelated; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line), 0 14px 30px -18px #000; background: #000; }
+.notes { color: var(--dim); max-width: 85ch; }
+.notes li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phosphor · pagina Messaggio (POST /text)</h1>
+  <p class="lead">Mockup animati a 640×172 con gli stessi primitivi del firmware. Per ogni tema due proposte; ognuna con un messaggio corto con titolo e uno lungo senza titolo. Il testo prende la dimensione più grande in cui entra.</p>
+  <nav>
+    <a href="#vfd">VFD</a><a href="#c64">C64-style</a><a href="#amiga">Amiga-style</a><a href="#atari">2600-style</a>
+    <span class="spacer"></span>
+    <span class="seg"><button id="play" aria-pressed="true">Animazione</button></span>
+  </nav>
+  <div id="themes"></div>
+  <section>
+    <h2>Note</h2>
+    <ul class="notes">
+      <li>Senza titolo, il posto del titolo dice «Messaggio» (nella lingua del dispositivo).</li>
+      <li>Amiga B (Guru Meditation) è pensata come variante per i messaggi urgenti, per esempio con un titolo che inizia con «!»; gli altri messaggi userebbero A.</li>
+      <li>C64 e 2600 scrivono le lettere accentate come si faceva su quelle macchine (E'), VFD e Amiga disegnano l'accento.</li>
+      <li>Un tocco chiude il messaggio e torna alla pagina di prima; altrimenti resta per il tempo indicato (ttl) o finché non si cambia pagina.</li>
+    </ul>
+  </section>
+</main>
+<script>
+/*KIT*/
+(function () {
+  const { Fb } = PH, { THEMES, render } = PHM;
+  const DESC = {
+    vfd: 'A: tabellone con la busta che lampeggia, il titolo in magenta, l\'ora e il messaggio sulla griglia di celle spente. B: il titolo in un riquadro e il messaggio che scorre a lettere grandi.',
+    c64: 'A: lo schermo BASIC, il titolo come banner di avvio e il messaggio stampato, poi READY. e il cursore. B: il bordo a barre di colore come durante il caricamento da nastro.',
+    amiga: 'A: una finestra di richiesta del Workbench con il titolo nella barra e il gadget OK. B: Guru Meditation, cornice rossa che lampeggia, per i messaggi urgenti.',
+    atari: 'A: schermata della cartuccia, titolo grande e ogni riga in una banda di colore. B: una stanza di Adventure con la porta aperta e il quadratino del giocatore accanto al testo.',
+  };
+  let playing = true;
+  const host = document.getElementById('themes'), cards = [];
+  for (const key of Object.keys(THEMES)) {
+    const sec = document.createElement('section');
+    sec.id = key;
+    sec.innerHTML = `<h2>${THEMES[key].name}</h2><p class="desc">${DESC[key]}</p><div class="grid"></div>`;
+    host.appendChild(sec);
+    const grid = sec.querySelector('.grid');
+    for (const [v, label] of THEMES[key].variants) for (const [sm, sl] of [['short', 'corto, con titolo'], ['long', 'lungo, senza titolo']]) {
+      const fig = document.createElement('figure');
+      fig.innerHTML = `<figcaption>${label} · ${sl}</figcaption><canvas width="640" height="172"></canvas>`;
+      grid.appendChild(fig);
+      const cv = fig.querySelector('canvas');
+      const card = { key, v, sm, cv, ctx: cv.getContext('2d'), fb: new Fb(), seen: false, phase: Math.random() * 4000 };
+      card.img = card.ctx.createImageData(640, 172);
+      cards.push(card);
+    }
+  }
+  const io = new IntersectionObserver((es) => { for (const e of es) { const c = cards.find((k) => k.cv === e.target); c.seen = e.isIntersecting; } });
+  cards.forEach((c) => io.observe(c.cv));
+  const draw = (c, t) => { render(c.fb, c.key, c.v, c.sm, t + c.phase); c.fb.rgba(c.img.data); c.ctx.putImageData(c.img, 0, 0); };
+  const play = document.getElementById('play');
+  play.addEventListener('click', () => { playing = !playing; play.setAttribute('aria-pressed', playing); });
+  cards.forEach((c) => draw(c, PHM.still - c.phase));
+  let last = 0;
+  function tick(now) {
+    if (playing && now - last > 45) { last = now; for (const c of cards) if (c.seen) draw(c, now); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

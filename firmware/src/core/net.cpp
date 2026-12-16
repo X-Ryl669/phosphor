@@ -122,33 +122,87 @@ static const char CONTROL_PAGE[] PROGMEM = R"HTML(<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Phosphor</title>
 <style>
-body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:460px;margin:24px auto;padding:0 16px;color:#1d1c1a;background:#f4f2ec}
-h1{font-size:20px;margin:0 0 4px}small{color:#6b6860}
-section{background:#fff;border:1px solid #dedbd2;border-radius:10px;padding:14px;margin:16px 0}
-textarea,input[type=text]{width:100%;box-sizing:border-box;font:inherit;padding:8px;border:1px solid #cfccc2;border-radius:6px}
-button{font:inherit;padding:8px 14px;border:0;border-radius:6px;background:#1d1c1a;color:#fff;margin-top:8px;cursor:pointer}
-#msg{min-height:1.5em;color:#6b6860}
-a{color:#1d1c1a}
-</style></head><body>
-<h1 id="name">Phosphor</h1><small id="info"></small>
-<section><b>Send text</b>
-<input type="text" id="title" placeholder="Title (optional)" style="margin-top:8px">
-<textarea id="text" rows="4" placeholder="What should the screen say?" style="margin-top:8px"></textarea>
-<button onclick="sendText()">Send</button> <button onclick="post('/clock')">Back to clock</button></section>
-<section><b>Settings</b><br><small>City, language, clock, timers, radio stations, pages</small><br><a href="/settings">Open the settings page</a></section>
-<div id="msg"></div>
+:root { --bg: #07100f; --panel: #0d1a19; --line: #1c302e; --ghost: #2a4643;
+  --text: #cfe9e5; --dim: #7fa29d; --lit: #6ff3e0; --hot: #ff3ea5; --r: 10px; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 640px; margin: 0 auto; padding: 20px 16px 60px; }
+h1 { font: 600 13px/1 ui-monospace, Menlo, monospace; letter-spacing: .18em; color: var(--lit); margin: 8px 0 4px; text-transform: uppercase; }
+.sub { color: var(--dim); margin: 0 0 24px; font-size: 13px; min-height: 1.45em; }
+section { border-top: 1px solid var(--line); padding: 22px 0 10px; }
+h2 { font: 600 12px/1 ui-monospace, Menlo, monospace; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); margin: 0 0 14px; }
+label { display: block; color: var(--dim); font-size: 13px; margin: 0 0 6px; }
+input, textarea, button { font: inherit; color: inherit; }
+input[type=text], textarea { width: 100%; background: var(--panel); border: 1px solid var(--line); border-radius: var(--r); padding: 10px 12px; outline: none; margin-bottom: 12px; }
+textarea { resize: vertical; }
+input:focus, textarea:focus { border-color: var(--lit); }
+button { background: var(--panel); border: 1px solid var(--ghost); border-radius: var(--r); padding: 9px 14px; cursor: pointer; }
+button:hover { border-color: var(--lit); }
+button.primary { background: var(--lit); color: #04201c; border-color: var(--lit); font-weight: 600; }
+.row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.hint { color: var(--dim); font-size: 13px; margin: 8px 0 0; }
+a { color: var(--lit); }
+#msg { color: var(--dim); font-size: 13px; }
+#msg.ok { color: var(--lit); } #msg.err { color: var(--hot); }
+</style></head><body><main>
+<h1 id="name">Phosphor</h1>
+<p class="sub" id="info"></p>
+<section><h2 id="t-send">Send text</h2>
+<label for="title" id="t-title">Title (optional)</label>
+<input type="text" id="title" maxlength="40">
+<label for="text" id="t-text">Message</label>
+<textarea id="text" rows="4"></textarea>
+<div class="row"><button class="primary" id="send">Send</button><button id="clock">Back to the clock</button><span id="msg"></span></div>
+<p class="hint" id="t-hint">It stays on the screen until you tap it.</p></section>
+<section><h2 id="t-set">Settings</h2>
+<p class="hint" id="t-set-hint" style="margin:0 0 10px">City, language, clock, alarm, timers, radio stations, assistant, pages</p>
+<a href="/settings" id="t-open">Open the settings page</a></section>
+</main>
 <script>
-const $=id=>document.getElementById(id);
-function say(t){$('msg').textContent=t}
-async function post(url,body){const r=await fetch(url,{method:'POST',body});say(r.ok?'Sent':'Error: '+await r.text())}
-function sendText(){const p=new URLSearchParams({text:$('text').value,title:$('title').value});post('/text',p)}
-fetch('/status').then(r=>r.json()).then(s=>{$('name').textContent=s.name+'.local';
-$('info').textContent=`${s.ip} · ${s.temp_c.toFixed(1)}° · ${Math.round(s.humidity)}% humidity · firmware ${s.fw}`});
+const $ = id => document.getElementById(id);
+const T = {
+  en: { send: 'Send text', title: 'Title (optional)', text: 'Message', ph: 'What should the screen say?', go: 'Send', clock: 'Back to the clock',
+    hint: 'It stays on the screen until you tap it.', set: 'Settings', sethint: 'City, language, clock, alarm, timers, radio stations, assistant, pages',
+    open: 'Open the settings page', sent: 'Sent', err: 'Error: ', empty: 'Write a message first', batt: 'battery', chg: 'charging', fw: 'firmware' },
+  tr: { send: 'Yazı gönder', title: 'Başlık (isteğe bağlı)', text: 'Mesaj', ph: 'Ekranda ne yazsın?', go: 'Gönder', clock: 'Saate dön',
+    hint: 'Dokunana kadar ekranda kalır.', set: 'Ayarlar', sethint: 'Şehir, dil, saat, alarm, sayaçlar, radyo istasyonları, asistan, sayfalar',
+    open: 'Ayarlar sayfasını aç', sent: 'Gönderildi', err: 'Hata: ', empty: 'Önce bir mesaj yaz', batt: 'pil', chg: 'şarj oluyor', fw: 'yazılım' },
+  it: { send: 'Invia un testo', title: 'Titolo (facoltativo)', text: 'Messaggio', ph: 'Cosa deve dire lo schermo?', go: 'Invia', clock: "Torna all'ora",
+    hint: 'Resta sullo schermo finché non lo tocchi.', set: 'Impostazioni', sethint: 'Città, lingua, orologio, sveglia, timer, stazioni radio, assistente, pagine',
+    open: 'Apri la pagina impostazioni', sent: 'Inviato', err: 'Errore: ', empty: 'Scrivi prima un messaggio', batt: 'batteria', chg: 'in carica', fw: 'firmware' },
+};
+let w = T.en, st = null;
+function say(t, cls) { $('msg').textContent = t; $('msg').className = cls || ''; }
+function info() {
+  if (!st) return;
+  const b = st.battery_pct >= 0 ? `${w.batt} ${st.battery_pct}%${st.charging ? ' · ' + w.chg : ''}` : '';
+  $('info').textContent = [st.ip, b, `${w.fw} ${st.fw}`].filter(Boolean).join(' · ');
+}
+function apply(lang) {
+  w = T[lang] || T.en;
+  document.documentElement.lang = T[lang] ? lang : 'en';
+  $('t-send').textContent = w.send; $('t-title').textContent = w.title; $('t-text').textContent = w.text; $('text').placeholder = w.ph;
+  $('send').textContent = w.go; $('clock').textContent = w.clock; $('t-hint').textContent = w.hint; $('t-set').textContent = w.set;
+  $('t-set-hint').textContent = w.sethint; $('t-open').textContent = w.open;
+  info();
+}
+async function post(url, body) {
+  try { const r = await fetch(url, { method: 'POST', body }); say(r.ok ? w.sent : w.err + (await r.text()).trim(), r.ok ? 'ok' : 'err'); }
+  catch (e) { say(w.err + e.message, 'err'); }
+}
+$('send').onclick = () => {
+  if (!$('text').value.trim()) { say(w.empty, 'err'); return; }
+  post('/text', new URLSearchParams({ text: $('text').value, title: $('title').value }));
+};
+$('clock').onclick = () => post('/clock');
+apply((navigator.language || 'en').slice(0, 2));
+fetch('/api/settings').then(r => r.text()).then(t => { const m = t.match(/^lang=(\w+)/m); if (m) apply(m[1]); }).catch(() => {});
+fetch('/status').then(r => r.json()).then(s => { st = s; $('name').textContent = s.name + '.local'; document.title = s.name; info(); });
 </script></body></html>)HTML";
 
 static void sendStatus()
 {
-  char json[960];
+  char json[1024];
   static const char *MODE_NAMES[] = { "clock", "info", "message", "image", "aquarium", "aquarium-night", "radio", "weather", "timer", "snow", "fire", "sea", "study", "wave", "lava", "hourglass", "settings", "tools", "play", "app", "move", "assistant" };
   const char *mode = MODE_NAMES[(int)state.mode];
   uint32_t uh0, uh1;
@@ -160,11 +214,12 @@ static void sendStatus()
 #endif
   snprintf(json, sizeof(json),
            "{\"name\":\"%s\",\"fw\":\"%s\",\"ip\":\"%s\",\"rssi\":%d,\"mode\":\"%s\","
-           "\"temp_c\":%.2f,\"humidity\":%.1f,\"battery_v\":%.2f,\"uptime_s\":%lu,"
+           "\"temp_c\":%.2f,\"humidity\":%.1f,\"battery_v\":%.2f,\"battery_pct\":%d,\"charging\":%s,\"uptime_s\":%lu,"
            "\"heap_free\":%u,\"psram_free\":%u,\"update\":\"%s\",\"update_heap\":[%u,%u],\"update_code\":%d,"
            "\"model\":\"%s\",\"width\":%d,\"height\":%d,\"format\":\"%s\",\"speaker\":%s,\"volume\":%d,\"inverted\":%s,\"display\":%d,\"brightness\":%d,\"dim\":%d,\"reset\":\"%s\",\"board_rev\":\"%s\"%s}",
            state.name.c_str(), FW_VERSION, Net_Ip().c_str(), Net_Rssi(), mode,
-           isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v,
+           isnan(state.temp_c) ? 0.0 : state.temp_c, isnan(state.humi) ? 0.0 : state.humi, state.batt_v, state.batt_pct,
+           state.charging ? "true" : "false",
            (unsigned long)(millis() / 1000), (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), UpdateCheck_Newer(), (unsigned)uh0, (unsigned)uh1, UpdateCheck_Code(),
            board().model(), board().width(), board().height(), board().frameFormat(),
            Audio_Ready() ? "true" : "false", Audio_Volume(), state.inverted ? "true" : "false", board().displayOn(), board().brightness(), board().dimLevel(),

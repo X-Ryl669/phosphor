@@ -23,6 +23,7 @@
 #include "Mic.h"
 #include "Assistant.h"
 #include "AssistantFace.h"
+#include "MessageFace.h"
 #include "RadioFace.h"
 #include "Settings.h"
 #include "SettingsUi.h"
@@ -1273,7 +1274,7 @@ bool Gadget_Draws(Mode m)
   return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
          m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
          m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App ||
-         m == Mode::Move || m == Mode::Assistant;
+         m == Mode::Move || m == Mode::Assistant || m == Mode::Message;
 }
 
 void Gadget_Render(const DateTime &now)
@@ -1282,6 +1283,7 @@ void Gadget_Render(const DateTime &now)
     case Mode::Clock: drawClock(now); break;
     case Mode::Radio: drawRadio(now); break;
     case Mode::Assistant: AssistantFace_Draw(hhmm(now).c_str()); break;
+    case Mode::Message: MessageFace_Draw(state.message_title, state.message, hhmm(now).c_str()); break;
     case Mode::Weather: drawWeather(); break;
     case Mode::Timer: drawTimer(); break;
     case Mode::Aquarium: {
@@ -1314,7 +1316,8 @@ void Gadget_Render(const DateTime &now)
     frame(140, 62, 360, 46, DIM);
     drawVolumeBar(158, 78);
   }
-  bool full = state.mode == Mode::App && Apps_FullScreen();  // the lamp is one color all over
+  bool full = (state.mode == Mode::App && Apps_FullScreen()) ||  // the lamp is one color all over
+              (state.mode == Mode::Message && MessageFace_OwnBorder());  // the C64 tape loader's raster bars
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
   if (ringing && state.mode == Mode::Clock) {
     if ((millis() - ring_start_ms) % RING_HINT_EVERY_MS < RING_HINT_MS)
@@ -1341,6 +1344,7 @@ static uint32_t frameMsBase(Mode m)
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
     case Mode::Radio: return 50;
     case Mode::Assistant: return 50;
+    case Mode::Message: return MessageFace_FrameMs();
     case Mode::Weather: return 60;
     case Mode::Aquarium: return 50;
     case Mode::Snow:
@@ -1587,8 +1591,12 @@ void Gadget_Gesture(Gesture g, int x, int y)
         case Mode::Settings: SettingsUi_Tap(x, y); break;
         case Mode::Tools:
         case Mode::Play: Apps_TapMenu(state.mode, x, y); break;
+        case Mode::Message:  // back home
+          state.mode = state.home;
+          state.mode_until_ms = 0;
+          break;
         default:
-          if (!Gadget_Draws(state.mode)) {  // message, info, image: back home
+          if (!Gadget_Draws(state.mode)) {  // info, image: back home
             state.mode = Mode::Clock;
           }
           break;

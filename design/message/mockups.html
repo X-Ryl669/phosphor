@@ -1,0 +1,736 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phosphor: pagina Messaggio</title>
+<style>
+:root {
+  --bg: oklch(0.16 0.006 200); --panel: oklch(0.2 0.008 200); --line: oklch(0.3 0.01 200);
+  --text: oklch(0.92 0.008 200); --dim: oklch(0.7 0.012 200); --accent: oklch(0.82 0.13 190);
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1340px; margin: 0 auto; padding: 28px 16px 100px; }
+h1 { font: 600 15px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); margin: 0 0 12px; }
+.lead { margin: 0 0 6px; color: var(--dim); max-width: 82ch; }
+nav { position: sticky; top: 0; z-index: 2; background: color-mix(in oklch, var(--bg) 92%, transparent); backdrop-filter: blur(6px);
+  border-bottom: 1px solid var(--line); margin: 14px -16px 8px; padding: 10px 16px; display: flex; gap: 10px 22px; flex-wrap: wrap; align-items: center; }
+nav a { color: var(--dim); text-decoration: none; font: 500 13px/1.6 var(--mono); }
+nav a:hover { color: var(--text); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.seg button { font: 500 13px/1 var(--mono); color: var(--dim); background: transparent; border: 0; padding: 9px 12px; cursor: pointer; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--panel); color: var(--text); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.spacer { flex: 1; }
+section { padding: 30px 0 8px; border-bottom: 1px solid var(--line); }
+h2 { font: 600 26px/1.1 var(--mono); margin: 0; }
+.desc { color: var(--dim); max-width: 85ch; margin: 8px 0 18px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 620px), 1fr)); gap: 18px 22px; }
+figure { margin: 0; }
+figcaption { font: 12px/1.4 var(--mono); color: var(--dim); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 6px; }
+canvas { display: block; width: 100%; aspect-ratio: 640 / 172; image-rendering: pixelated; border-radius: 6px;
+  box-shadow: 0 0 0 1px var(--line), 0 14px 30px -18px #000; background: #000; }
+.notes { color: var(--dim); max-width: 85ch; }
+.notes li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Phosphor · pagina Messaggio (POST /text)</h1>
+  <p class="lead">Mockup animati a 640×172 con gli stessi primitivi del firmware. Per ogni tema due proposte; ognuna con un messaggio corto con titolo e uno lungo senza titolo. Il testo prende la dimensione più grande in cui entra.</p>
+  <nav>
+    <a href="#vfd">VFD</a><a href="#c64">C64-style</a><a href="#amiga">Amiga-style</a><a href="#atari">2600-style</a>
+    <span class="spacer"></span>
+    <span class="seg"><button id="play" aria-pressed="true">Animazione</button></span>
+  </nav>
+  <div id="themes"></div>
+  <section>
+    <h2>Note</h2>
+    <ul class="notes">
+      <li>Senza titolo, il posto del titolo dice «Messaggio» (nella lingua del dispositivo).</li>
+      <li>Amiga B (Guru Meditation) è pensata come variante per i messaggi urgenti, per esempio con un titolo che inizia con «!»; gli altri messaggi userebbero A.</li>
+      <li>C64 e 2600 scrivono le lettere accentate come si faceva su quelle macchine (E'), VFD e Amiga disegnano l'accento.</li>
+      <li>Un tocco chiude il messaggio e torna alla pagina di prima; altrimenti resta per il tempo indicato (ttl) o finché non si cambia pagina.</li>
+    </ul>
+  </section>
+</main>
+<script>
+const VFD_GLYPHS = {"32":[0,0,0,0,0,0,0],"33":[4,4,4,4,4,0,4],"34":[10,10,0,0,0,0,0],"35":[10,10,31,10,31,10,10],"37":[24,25,2,4,8,19,3],"38":[12,18,20,8,21,18,13],"39":[4,4,8,0,0,0,0],"40":[2,4,8,8,8,4,2],"41":[8,4,2,2,2,4,8],"42":[0,4,21,14,21,4,0],"43":[0,4,4,31,4,4,0],"44":[0,0,0,0,12,4,8],"45":[0,0,0,31,0,0,0],"46":[0,0,0,0,0,12,12],"47":[0,1,2,4,8,16,0],"48":[14,17,19,21,25,17,14],"49":[4,12,4,4,4,4,14],"50":[14,17,1,2,4,8,31],"51":[31,2,4,2,1,17,14],"52":[2,6,10,18,31,2,2],"53":[31,16,30,1,1,17,14],"54":[6,8,16,30,17,17,14],"55":[31,1,2,4,8,8,8],"56":[14,17,17,14,17,17,14],"57":[14,17,17,15,1,2,12],"58":[0,12,12,0,12,12,0],"60":[2,4,8,16,8,4,2],"61":[0,0,31,0,31,0,0],"62":[8,4,2,1,2,4,8],"63":[14,17,1,2,4,0,4],"65":[14,17,17,31,17,17,17],"66":[30,17,17,30,17,17,30],"67":[14,17,16,16,16,17,14],"68":[28,18,17,17,17,18,28],"69":[31,16,16,30,16,16,31],"70":[31,16,16,30,16,16,16],"71":[14,17,16,23,17,17,15],"72":[17,17,17,31,17,17,17],"73":[14,4,4,4,4,4,14],"74":[7,2,2,2,2,18,12],"75":[17,18,20,24,20,18,17],"76":[16,16,16,16,16,16,31],"77":[17,27,21,21,17,17,17],"78":[17,17,25,21,19,17,17],"79":[14,17,17,17,17,17,14],"80":[30,17,17,30,16,16,16],"81":[14,17,17,17,21,18,13],"82":[30,17,17,30,20,18,17],"83":[15,16,16,14,1,1,30],"84":[31,4,4,4,4,4,4],"85":[17,17,17,17,17,17,14],"86":[17,17,17,17,17,10,4],"87":[17,17,17,21,21,21,10],"88":[17,17,10,4,10,17,17],"89":[17,17,17,10,4,4,4],"90":[31,1,2,4,8,16,31],"95":[0,0,0,0,0,0,31],"124":[4,4,4,4,4,4,4],"176":[12,18,18,12,0,0,0],"183":[0,0,0,12,12,0,0]};
+window.VFD_GLYPHS = VFD_GLYPHS;
+// Phosphor 8x8 fonts. One base drawing (our own, not taken from any machine's character ROM), turned into the four
+// theme fonts by construction rules:
+//   bold   : every lit pixel also lights its right neighbour (2 px verticals, 1 px horizontals), 7 px wide glyphs
+//   square : '+' corner pixels are lit (square shapes); when false they stay dark (rounded shapes)
+//   upper  : the theme shows text in capitals (lower-case glyphs still exist for fonts.json)
+// Base glyphs: up to 6 columns x 8 rows. '#' = on, '+' = corner (on only in square fonts), '.' = off.
+// Capitals and digits use rows 0-6 (baseline row 6); row 7 is for descenders and cedillas.
+(function (G) {
+  const B = {
+    // capitals
+    A: ['+####+', '#....#', '#....#', '######', '#....#', '#....#', '#....#'],
+    B: ['#####+', '#....#', '#....#', '#####.', '#....#', '#....#', '#####+'],
+    C: ['+####+', '#....#', '#.....', '#.....', '#.....', '#....#', '+####+'],
+    D: ['####+.', '#...#.', '#....#', '#....#', '#....#', '#...#.', '####+.'],
+    E: ['######', '#.....', '#.....', '####..', '#.....', '#.....', '######'],
+    F: ['######', '#.....', '#.....', '####..', '#.....', '#.....', '#.....'],
+    G: ['+####+', '#....#', '#.....', '#..###', '#....#', '#....#', '+####+'],
+    H: ['#....#', '#....#', '#....#', '######', '#....#', '#....#', '#....#'],
+    I: ['.###..', '..#...', '..#...', '..#...', '..#...', '..#...', '.###..'],
+    J: ['..####', '....#.', '....#.', '....#.', '#...#.', '#...#.', '+###+.'],
+    K: ['#....#', '#...#.', '#..#..', '###...', '#..#..', '#...#.', '#....#'],
+    L: ['#.....', '#.....', '#.....', '#.....', '#.....', '#.....', '######'],
+    M: ['#....#', '##..##', '#.##.#', '#....#', '#....#', '#....#', '#....#'],
+    N: ['#....#', '##...#', '#.#..#', '#..#.#', '#...##', '#....#', '#....#'],
+    O: ['+####+', '#....#', '#....#', '#....#', '#....#', '#....#', '+####+'],
+    P: ['#####+', '#....#', '#....#', '#####+', '#.....', '#.....', '#.....'],
+    Q: ['+####+', '#....#', '#....#', '#....#', '#..#.#', '#...#.', '+###.#'],
+    R: ['#####+', '#....#', '#....#', '#####+', '#..#..', '#...#.', '#....#'],
+    S: ['+####+', '#....#', '#.....', '+####+', '.....#', '#....#', '+####+'],
+    T: ['######', '..#...', '..#...', '..#...', '..#...', '..#...', '..#...'],
+    U: ['#....#', '#....#', '#....#', '#....#', '#....#', '#....#', '+####+'],
+    V: ['#....#', '#....#', '#....#', '#....#', '#....#', '.#..#.', '..##..'],
+    W: ['#....#', '#....#', '#....#', '#.##.#', '#.##.#', '##..##', '#....#'],
+    X: ['#....#', '#....#', '.#..#.', '..##..', '.#..#.', '#....#', '#....#'],
+    Y: ['#....#', '#....#', '.#..#.', '..#...', '..#...', '..#...', '..#...'],
+    Z: ['######', '.....#', '....#.', '...#..', '..#...', '.#....', '######'],
+    // Turkish capitals: dotted and breve letters are one row shorter so the mark fits above
+    'Ç': ['+####+', '#....#', '#.....', '#.....', '#.....', '#....#', '+####+', '..##..'],
+    'Ş': ['+####+', '#....#', '#.....', '+####+', '.....#', '#....#', '+####+', '..##..'],
+    'Ğ': ['.####.', '......', '+####+', '#.....', '#..###', '#....#', '+####+'],
+    'İ': ['..#...', '......', '#####.', '..#...', '..#...', '..#...', '#####.'],
+    'Ö': ['.#..#.', '......', '+####+', '#....#', '#....#', '#....#', '+####+'],
+    'Ü': ['.#..#.', '......', '#....#', '#....#', '#....#', '#....#', '+####+'],
+    // small letters: x-height rows 2-6
+    a: ['......', '......', '.####.', '.....#', '.#####', '#....#', '.#####'],
+    b: ['#.....', '#.....', '#####.', '#....#', '#....#', '#....#', '#####.'],
+    c: ['......', '......', '.####.', '#.....', '#.....', '#.....', '.####.'],
+    d: ['.....#', '.....#', '.#####', '#....#', '#....#', '#....#', '.#####'],
+    e: ['......', '......', '.####.', '#....#', '######', '#.....', '.####.'],
+    f: ['...##.', '..#...', '..#...', '.####.', '..#...', '..#...', '..#...'],
+    g: ['......', '......', '.#####', '#....#', '#....#', '.#####', '.....#', '.####.'],
+    h: ['#.....', '#.....', '#####.', '#....#', '#....#', '#....#', '#....#'],
+    i: ['..#...', '......', '.##...', '..#...', '..#...', '..#...', '.###..'],
+    j: ['....#.', '......', '...##.', '....#.', '....#.', '....#.', '#...#.', '.###..'],
+    k: ['#.....', '#.....', '#...#.', '#..#..', '###...', '#..#..', '#...#.'],
+    l: ['.##...', '..#...', '..#...', '..#...', '..#...', '..#...', '.###..'],
+    m: ['......', '......', '####..', '#.#.#.', '#.#.#.', '#.#.#.', '#.#.#.'],
+    n: ['......', '......', '#####.', '#....#', '#....#', '#....#', '#....#'],
+    o: ['......', '......', '.####.', '#....#', '#....#', '#....#', '.####.'],
+    p: ['......', '......', '#####.', '#....#', '#....#', '#####.', '#.....', '#.....'],
+    q: ['......', '......', '.#####', '#....#', '#....#', '.#####', '.....#', '.....#'],
+    r: ['......', '......', '#.###.', '##...#', '#.....', '#.....', '#.....'],
+    s: ['......', '......', '.#####', '#.....', '.####.', '.....#', '#####.'],
+    t: ['..#...', '..#...', '.####.', '..#...', '..#...', '..#..#', '...##.'],
+    u: ['......', '......', '#....#', '#....#', '#....#', '#....#', '.#####'],
+    v: ['......', '......', '#....#', '#....#', '#....#', '.#..#.', '..##..'],
+    w: ['......', '......', '#....#', '#....#', '#.##.#', '#.##.#', '.#..#.'],
+    x: ['......', '......', '#....#', '.#..#.', '..##..', '.#..#.', '#....#'],
+    y: ['......', '......', '#....#', '#....#', '#....#', '.#####', '.....#', '.####.'],
+    z: ['......', '......', '######', '....#.', '..##..', '.#....', '######'],
+    'ç': ['......', '......', '.####.', '#.....', '#.....', '#.....', '.####.', '..##..'],
+    'ş': ['......', '......', '.#####', '#.....', '.####.', '.....#', '#####.', '..##..'],
+    'ğ': ['.####.', '......', '.#####', '#....#', '#....#', '.#####', '.....#', '.####.'],
+    'ı': ['......', '......', '.##...', '..#...', '..#...', '..#...', '.###..'],
+    'ö': ['.#..#.', '......', '.####.', '#....#', '#....#', '#....#', '.####.'],
+    'ü': ['.#..#.', '......', '#....#', '#....#', '#....#', '#....#', '.#####'],
+    // digits
+    0: ['+####+', '#....#', '#...##', '#..#.#', '#.#..#', '##...#', '+####+'],
+    1: ['..#...', '.##...', '..#...', '..#...', '..#...', '..#...', '.###..'],
+    2: ['+####+', '#....#', '.....#', '..###.', '.#....', '#.....', '######'],
+    3: ['+####+', '#....#', '.....#', '..###.', '.....#', '#....#', '+####+'],
+    4: ['...##.', '..#.#.', '.#..#.', '#...#.', '######', '....#.', '....#.'],
+    5: ['######', '#.....', '#####+', '.....#', '.....#', '#....#', '+####+'],
+    6: ['+####+', '#....#', '#.....', '#####+', '#....#', '#....#', '+####+'],
+    7: ['######', '.....#', '....#.', '...#..', '..#...', '..#...', '..#...'],
+    8: ['+####+', '#....#', '#....#', '+####+', '#....#', '#....#', '+####+'],
+    9: ['+####+', '#....#', '#....#', '+#####', '.....#', '#....#', '+####+'],
+    // punctuation and symbols
+    ' ': [],
+    '.': ['', '', '', '', '', '..#...', '..#...'],
+    ',': ['', '', '', '', '', '..#...', '..#...', '.#....'],
+    ':': ['', '..#...', '..#...', '', '..#...', '..#...', ''],
+    ';': ['', '..#...', '..#...', '', '..#...', '..#...', '.#....'],
+    '!': ['..#...', '..#...', '..#...', '..#...', '..#...', '', '..#...'],
+    '?': ['+####+', '#....#', '.....#', '...##.', '..#...', '', '..#...'],
+    "'": ['..#...', '..#...', '.#....'],
+    '"': ['.#..#.', '.#..#.', '.#..#.'],
+    '-': ['', '', '', '.####.'],
+    '+': ['', '..#...', '..#...', '#####.', '..#...', '..#...'],
+    '=': ['', '', '#####.', '', '#####.'],
+    '/': ['.....#', '....#.', '...#..', '..#...', '.#....', '#.....'],
+    '%': ['##...#', '##..#.', '...#..', '..#...', '.#....', '#..##.', '#..##.'],
+    '(': ['...#..', '..#...', '.#....', '.#....', '.#....', '..#...', '...#..'],
+    ')': ['.#....', '..#...', '...#..', '...#..', '...#..', '..#...', '.#....'],
+    '<': ['....#.', '...#..', '..#...', '.#....', '..#...', '...#..', '....#.'],
+    '>': ['.#....', '..#...', '...#..', '....#.', '...#..', '..#...', '.#....'],
+    '#': ['.#..#.', '######', '.#..#.', '.#..#.', '######', '.#..#.'],
+    '*': ['', '#.#.#.', '.###..', '#####.', '.###..', '#.#.#.'],
+    '_': ['', '', '', '', '', '', '', '######'],
+    '°': ['.##...', '#..#..', '.##...'],
+    '·': ['', '', '', '..#...'],
+    '▶': ['#.....', '##....', '###...', '####..', '###...', '##....', '#.....'],
+    '◀': ['...#..', '..##..', '.###..', '####..', '.###..', '..##..', '...#..'],
+    '♪': ['...##.', '...#.#', '...#..', '...#..', '.###..', '####..', '.##...'],
+    '■': ['', '.####.', '.####.', '.####.', '.####.', ''],
+    '[': ['.###..', '.#....', '.#....', '.#....', '.#....', '.#....', '.###..'],
+    ']': ['.###..', '...#..', '...#..', '...#..', '...#..', '...#..', '.###..'],
+    '$': ['..#...', '.####.', '#.#...', '.###..', '..#.#.', '####..', '..#...'],
+  };
+
+  // Bold forms drawn by hand where the 1 px shift would fill the gaps (three stems do not fit 7 px): final pixels, no shift.
+  const BOLD = {
+    m: ['', '', '#####+.', '##.#.##', '##.#.##', '##.#.##', '##.#.##'],
+    w: ['', '', '##...##', '##...##', '##.#.##', '#######', '+##.##+'],
+  };
+
+  function build(style) {
+    const glyphs = {};
+    for (const ch of Object.keys(B)) {
+      const own = style.bold && BOLD[ch];
+      const src = own || B[ch];
+      const rows = new Uint8Array(8);
+      for (let r = 0; r < 8; r++) {
+        const s = src[r] || '';
+        let bits = 0;
+        for (let c = 0; c < s.length; c++) {
+          const k = s[c];
+          if (k === '#' || (k === '+' && style.square)) bits |= 0x80 >> c;
+        }
+        if (style.bold && !own) bits |= bits >> 1;
+        rows[r] = bits;
+      }
+      glyphs[ch] = rows;
+    }
+    return { name: style.name, upper: !!style.upper, bold: !!style.bold, square: !!style.square, glyphs, w: 8, h: 8 };
+  }
+
+  G.FONTS = {
+    cga: build({ name: 'CGA block', bold: true, square: true, upper: true }),
+    ega: build({ name: 'EGA thin', bold: false, square: false, upper: false }),
+    c64: build({ name: 'C64-style round', bold: true, square: false, upper: true }),
+    amiga: build({ name: 'Amiga-style', bold: true, square: true, upper: false }),
+  };
+  G.FONT_BASE = B;
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// Drawing kit for the mockups: a 640x172 framebuffer of 0xRRGGBB pixels with the same kind of primitives the firmware
+// has (rects, lines, 8x8 text, dot-matrix text, 7 segments, sprites, ordered dither). No anti-aliasing anywhere, and
+// every color goes through RGB565 on output, so what you see is what the panel can show.
+(function (G) {
+  const W = 640, H = 172;
+
+  const hex = (h) => parseInt(h.replace('#', ''), 16);
+  const to565 = (c) => (((c >> 16) & 255) >> 3) << 11 | (((c >> 8) & 255) >> 2) << 5 | ((c & 255) >> 3);
+  const from565 = (v) => {
+    const r = (v >> 11) & 31, g = (v >> 5) & 63, b = v & 31;
+    return (Math.round(r * 255 / 31) << 16) | (Math.round(g * 255 / 63) << 8) | Math.round(b * 255 / 31);
+  };
+  const toHex = (c) => '#' + c.toString(16).padStart(6, '0').toUpperCase();
+  const mix = (a, b, t) => {
+    const ch = (s) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
+    return (ch(16) << 16) | (ch(8) << 8) | ch(0);
+  };
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+  const bayer = (x, y) => (BAYER[(y & 3) * 4 + (x & 3)] + 0.5) / 16;
+
+  // Turkish-aware capitals for the themes that show text in upper case.
+  const up = (s, lang) => (lang === 'tr' ? s.replace(/i/g, 'İ') : s).toUpperCase();
+
+  class Fb {
+    constructor() {
+      this.d = new Uint32Array(W * H);
+      this.noClip();
+    }
+    clip(x0, y0, x1, y1) { this.cx0 = Math.max(0, x0); this.cy0 = Math.max(0, y0); this.cx1 = Math.min(W, x1); this.cy1 = Math.min(H, y1); }
+    noClip() { this.clip(0, 0, W, H); }
+    px(x, y, c) {
+      x = Math.floor(x); y = Math.floor(y);
+      if (x < this.cx0 || y < this.cy0 || x >= this.cx1 || y >= this.cy1 || c == null) return;
+      this.d[y * W + x] = c;
+    }
+    get(x, y) { return this.d[Math.max(0, Math.min(H - 1, y)) * W + Math.max(0, Math.min(W - 1, x))]; }
+    rect(x, y, w, h, c) {
+      if (c == null) return;
+      const x0 = Math.max(this.cx0, Math.floor(x)), y0 = Math.max(this.cy0, Math.floor(y));
+      const x1 = Math.min(this.cx1, Math.floor(x + w)), y1 = Math.min(this.cy1, Math.floor(y + h));
+      for (let j = y0; j < y1; j++) this.d.fill(c, j * W + x0, j * W + Math.max(x0, x1));
+    }
+    clear(c) { this.d.fill(c); }
+    frame(x, y, w, h, c, t = 1) {
+      this.rect(x, y, w, t, c); this.rect(x, y + h - t, w, t, c);
+      this.rect(x, y, t, h, c); this.rect(x + w - t, y, t, h, c);
+    }
+    // a dithered fill: lvl 0 = all a, 1 = all b
+    dith(x, y, w, h, a, b, lvl) {
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.px(i, j, bayer(i, j) < lvl ? b : a);
+    }
+    // only the b pixels of a dither (a transparent)
+    stip(x, y, w, h, b, lvl) {
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) if (bayer(i, j) < lvl) this.px(i, j, b);
+    }
+    fill(x, y, w, h, fn) {
+      for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) { const c = fn(i, j); if (c != null) this.px(i, j, c); }
+    }
+    line(x0, y0, x1, y1, c, t = 1) {
+      x0 = Math.round(x0); y0 = Math.round(y0); x1 = Math.round(x1); y1 = Math.round(y1);
+      const dx = Math.abs(x1 - x0), dy = -Math.abs(y1 - y0), sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1;
+      let e = dx + dy;
+      for (;;) {
+        this.rect(x0 - (t >> 1), y0 - (t >> 1), t, t, c);
+        if (x0 === x1 && y0 === y1) break;
+        const e2 = 2 * e;
+        if (e2 >= dy) { e += dy; x0 += sx; }
+        if (e2 <= dx) { e += dx; y0 += sy; }
+      }
+    }
+    disc(cx, cy, r, c) {
+      for (let j = Math.floor(cy - r); j <= cy + r; j++) for (let i = Math.floor(cx - r); i <= cx + r; i++) {
+        const dx = i + 0.5 - cx, dy = j + 0.5 - cy;
+        if (dx * dx + dy * dy <= r * r) this.px(i, j, c);
+      }
+    }
+    ring(cx, cy, r0, r1, c) {
+      for (let j = Math.floor(cy - r1); j <= cy + r1; j++) for (let i = Math.floor(cx - r1); i <= cx + r1; i++) {
+        const dx = i + 0.5 - cx, dy = j + 0.5 - cy, d = dx * dx + dy * dy;
+        if (d <= r1 * r1 && d > r0 * r0) this.px(i, j, c);
+      }
+    }
+
+    // ---- 8x8 bitmap text. o: { s: scale, sy: vertical scale (default s), c: color, sh: {dx, dy, c} shadow,
+    //      cell: (fb, x, y, w, h) => void to draw each font pixel yourself }
+    glyph(font, ch) {
+      return font.glyphs[ch] || font.glyphs[ch.toUpperCase()] || font.glyphs['?'];
+    }
+    text(font, str, x, y, o = {}) {
+      const s = o.s || 2, sy = o.sy || s, adv = (o.adv || 8) * s;
+      const chars = Array.from(str);
+      const draw = (ox, oy, c) => {
+        let cx = x;
+        for (const ch of chars) {
+          const g = this.glyph(font, ch);
+          for (let r = 0; r < 8; r++) {
+            const bits = g[r];
+            if (!bits) continue;
+            for (let col = 0; col < 8; col++) {
+              if (bits & (0x80 >> col)) {
+                if (o.cell && c === o.c) o.cell(this, cx + col * s + ox, y + r * sy + oy, s, sy, col, r);
+                else this.rect(cx + col * s + ox, y + r * sy + oy, s, sy, c);
+              }
+            }
+          }
+          cx += adv;
+        }
+        return cx;
+      };
+      if (o.sh) draw(o.sh.dx, o.sh.dy, o.sh.c);
+      return draw(0, 0, o.c);
+    }
+    tw(str, s = 2, adv = 8) { return Array.from(str).length * adv * s - (adv - 7) * s; }
+
+    // ---- 5x7 dot-matrix text of the VFD theme (firmware VfdFont.h). ink: { c, h: glow, g: ghost cells }
+    vfdText(str, x, y, p, d, ink) {
+      const chars = Array.from(str.toUpperCase());
+      const ACC = { 'Ç': ['C', [[7, 2]]], 'Ş': ['S', [[7, 2]]], 'Ö': ['O', [[-2, 1], [-2, 3]]], 'Ü': ['U', [[-2, 1], [-2, 3]]],
+        'İ': ['I', [[-2, 2]]], 'Ğ': ['G', [[-2, 1], [-2, 2], [-2, 3]]] };
+      const dots = [];
+      chars.forEach((ch, i) => {
+        let base = ch, extra = [];
+        if (ACC[ch]) { base = ACC[ch][0]; extra = ACC[ch][1]; }
+        const rows = G.VFD_GLYPHS[base.codePointAt(0)] || G.VFD_GLYPHS[63];
+        const gx = x + i * 6 * p;
+        for (let r = 0; r < 7; r++) for (let col = 0; col < 5; col++) if (rows[r] & (0x10 >> col)) dots.push([gx + col * p, y + r * p]);
+        for (const [r, col] of extra) dots.push([gx + col * p, y + r * p]);
+      });
+      if (ink.g != null) chars.forEach((_, i) => {
+        for (let r = 0; r < 7; r++) for (let col = 0; col < 5; col++) this.rect(x + i * 6 * p + col * p, y + r * p, d, d, ink.g);
+      });
+      if (ink.h != null) for (const [dx, dy] of dots) this.rect(dx - 1, dy - 1, d + 2, d + 2, ink.h);
+      for (const [dx, dy] of dots) this.rect(dx, dy, d, d, ink.c);
+      return x + chars.length * 6 * p;
+    }
+    vfdW(str, p) { return Array.from(str).length * 6 * p - p; }
+
+    // ---- 7-segment digits, same geometry as the firmware's vfd::seg()
+    seg(s, x, y, w, h, t, gap, ink, opt = {}) {
+      const MASK = [0x3f, 0x06, 0x5b, 0x4f, 0x66, 0x6d, 0x7d, 0x07, 0x7f, 0x6f];
+      const shape = (b, grow, c, chamfer) => {
+        const horiz = b.w >= b.h, th = horiz ? b.h : b.w;
+        for (let k = -grow; k < th + grow; k++) {
+          const kk = Math.max(0, Math.min(th - 1, k));
+          const inset = chamfer ? Math.floor(Math.min(kk, th - 1 - kk) / 2) - grow : -grow;
+          if (horiz) this.rect(b.x + inset, b.y + k, b.w - 2 * inset, 1, c);
+          else this.rect(b.x + k, b.y + inset, 1, b.h - 2 * inset, c);
+        }
+      };
+      let cx = x;
+      for (const ch of s) {
+        if (ch === ':') {
+          const y1 = y + Math.floor((h * 3 + 5) / 10), y2 = y + Math.floor((h * 65 + 50) / 100);
+          if (ink.h != null) { this.rect(cx - 2, y1 - 2, t + 4, t + 4, ink.h); this.rect(cx - 2, y2 - 2, t + 4, t + 4, ink.h); }
+          if (ink.c != null) { this.rect(cx, y1, t, t, ink.c); this.rect(cx, y2, t, t, ink.c); }
+          cx += t + gap;
+          continue;
+        }
+        const hh = Math.floor((h + 1) / 2), v = hh - t - Math.floor((t + 1) / 2) - 2;
+        const b = [
+          { x: cx + t + 1, y, w: w - 2 * t - 2, h: t }, { x: cx + w - t, y: y + t + 1, w: t, h: v },
+          { x: cx + w - t, y: y + hh + Math.floor((t + 1) / 2) + 1, w: t, h: v }, { x: cx + t + 1, y: y + h - t, w: w - 2 * t - 2, h: t },
+          { x: cx, y: y + hh + Math.floor((t + 1) / 2) + 1, w: t, h: v }, { x: cx, y: y + t + 1, w: t, h: v },
+          { x: cx + t + 1, y: y + hh - Math.floor(t / 2), w: w - 2 * t - 2, h: t },
+        ];
+        const lit = ch >= '0' && ch <= '9' ? MASK[+ch] : ch === '-' ? 0x40 : 0;
+        const ch2 = opt.chamfer !== false;
+        for (let i = 0; i < 7; i++) if (!(lit & (1 << i)) && ink.g != null) shape(b[i], 0, ink.g, ch2);
+        if (ink.h != null) for (let i = 0; i < 7; i++) if (lit & (1 << i)) shape(b[i], 2, ink.h, ch2);
+        for (let i = 0; i < 7; i++) if (lit & (1 << i)) shape(b[i], 0, ink.c, ch2);
+        cx += w + gap;
+      }
+      return cx;
+    }
+
+    // ---- sprites: a bool grid (array of strings '#'/'.' or a Grid) drawn as s x s blocks, or per-cell callback
+    grid(g, x, y, s, c, cell) {
+      for (let j = 0; j < g.h; j++) for (let i = 0; i < g.w; i++) if (g.at(i, j)) {
+        if (cell) cell(this, x + i * s, y + j * s, i, j, g.at(i, j));
+        else this.rect(x + i * s, y + j * s, s, s, typeof c === 'function' ? c(i, j, g.at(i, j)) : c);
+      }
+    }
+    // pixels as RGBA bytes, every color through RGB565
+    rgba(out) {
+      const cache = new Map();
+      for (let i = 0; i < W * H; i++) {
+        const c0 = this.d[i];
+        let c = cache.get(c0);
+        if (c === undefined) { c = from565(to565(c0)); cache.set(c0, c); }
+        out[i * 4] = (c >> 16) & 255; out[i * 4 + 1] = (c >> 8) & 255; out[i * 4 + 2] = c & 255; out[i * 4 + 3] = 255;
+      }
+      return out;
+    }
+  }
+
+  // A small paint grid for sprites drawn from shapes (the dancing couple, reels).
+  class Grid {
+    constructor(w, h) { this.w = w; this.h = h; this.v = new Uint8Array(w * h); }
+    at(x, y) { return x >= 0 && y >= 0 && x < this.w && y < this.h ? this.v[y * this.w + x] : 0; }
+    set(x, y, k = 1) { x = Math.round(x); y = Math.round(y); if (x >= 0 && y >= 0 && x < this.w && y < this.h) this.v[y * this.w + x] = k; }
+    disc(cx, cy, r, k = 1) { for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) { const dx = i + .5 - cx, dy = j + .5 - cy; if (dx * dx + dy * dy <= r * r) this.v[j * this.w + i] = k; } }
+    rect(x, y, w, h, k = 1) { for (let j = y; j < y + h; j++) for (let i = x; i < x + w; i++) this.set(i, j, k); }
+    line(x0, y0, x1, y1, t = 1, k = 1) {
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0)) * 2 + 1;
+      for (let s = 0; s <= n; s++) { const x = x0 + (x1 - x0) * s / n, y = y0 + (y1 - y0) * s / n; this.rect(Math.round(x - (t - 1) / 2), Math.round(y - (t - 1) / 2), t, t, k); }
+    }
+    poly(pts, k = 1) {
+      for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) {
+        const x = i + .5, y = j + .5;
+        let inside = false;
+        for (let a = 0, b = pts.length - 1; a < pts.length; b = a++) {
+          const [xa, ya] = pts[a], [xb, yb] = pts[b];
+          if ((ya > y) !== (yb > y) && x < (xb - xa) * (y - ya) / (yb - ya) + xa) inside = !inside;
+        }
+        if (inside) this.v[j * this.w + i] = k;
+      }
+    }
+    flip() { const g = new Grid(this.w, this.h); for (let j = 0; j < this.h; j++) for (let i = 0; i < this.w; i++) g.v[j * this.w + i] = this.v[j * this.w + (this.w - 1 - i)]; return g; }
+  }
+
+  // Dancing couple, 26x32 cells: he leads her into a turn under their raised hands. Two poses, the companion slot
+  // alternates them on the beat.
+  function couple(pose) {
+    const g = new Grid(26, 32);
+    const b = pose ? 1 : 0;
+    // him (left): head, torso, legs mid-step
+    g.disc(7.5, 6.5 + b, 2.6);
+    g.poly([[4.5, 10 + b], [10.5, 10 + b], [9.8, 19 + b], [5.2, 19 + b]]);
+    g.line(6, 19 + b, pose ? 4 : 6, 31, 2);
+    g.line(9, 19 + b, pose ? 10 : 11, 31, 2);
+    g.line(10, 11 + b, 13, 1.5, 2); // raised arm to the joined hands
+    g.line(5, 11 + b, pose ? 3 : 2, 17, 2); // free arm out
+    // her (right): head with bun, torso, flared skirt swinging with the turn
+    g.disc(18.5, 8 - b, 2.4); g.disc(20.6, 6.5 - b, 1.2);
+    g.poly([[16.4, 11.5 - b], [20.6, 11.5 - b], [20, 18], [17, 18]]);
+    g.poly(pose ? [[17, 17], [20, 17], [25, 26], [13.5, 25]] : [[17, 17], [20, 17], [23.5, 25], [12, 26]]);
+    g.line(17.5, 26, pose ? 17 : 16, 31, 1);
+    g.line(19.5, 26, pose ? 21 : 20, 31, 1);
+    g.line(16.5, 12.5 - b, 13, 1.5, 1); // her raised arm
+    g.line(20.5, 13 - b, 22.5, 18, 1);
+    g.rect(12, 0, 3, 3); // hands
+    return g;
+  }
+
+  G.PH = { W, H, Fb, Grid, hex, to565, from565, toHex, mix, bayer, up, couple };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+// Message page mockups: what POST /text (title, text) shows, one design per theme and two variants each, drawn with
+// the theme kit (design/themes/src/engine.js + fonts.js). Samples: a short message with a title, a long one without.
+(function (G) {
+  const { mix } = G.PH;
+  const F = G.FONTS;
+  const W = 640, H = 172;
+  const rgb = (r, g, b) => (r << 16) | (g << 8) | b;
+
+  const SAMPLES = {
+    short: { title: 'Casa', text: 'La cena è pronta!' },
+    long: { title: '', text: 'Ricordati di passare in farmacia a ritirare le medicine della nonna prima delle sette.' },
+  };
+  const TIME = '19:42';
+
+  // ---------------------------------------------------------------- text helpers (as in the assistant mockups)
+  const ACC = { 'à': ['a', 'g'], 'è': ['e', 'g'], 'é': ['e', 'a'], 'ì': ['i', 'g'], 'ò': ['o', 'g'], 'ù': ['u', 'g'],
+    'À': ['A', 'g'], 'È': ['E', 'g'], 'É': ['E', 'a'], 'Ì': ['I', 'g'], 'Ò': ['O', 'g'], 'Ù': ['U', 'g'] };
+  function text8(fb, font, str, x, y, s, c, sh) {
+    if (font.upper) {
+      str = Array.from(str).map((ch) => (ACC[ch] ? ACC[ch][0].toUpperCase() + "'" : ch)).join('').toUpperCase();
+      return fb.text(font, str, x, y, { s, c, sh });
+    }
+    let cx = x;
+    for (const ch of Array.from(str)) {
+      const a = ACC[ch], base = a ? a[0] : ch;
+      fb.text(font, base, cx, y, { s, c, sh });
+      if (a) {
+        const r0 = base === base.toUpperCase() ? -3 : 0, c0 = a[1] === 'g' ? 2 : 4;
+        if (sh) { fb.rect(cx + c0 * s + sh.dx, y + r0 * s + sh.dy, s, s, sh.c); fb.rect(cx + 3 * s + sh.dx, y + (r0 + 1) * s + sh.dy, s, s, sh.c); }
+        fb.rect(cx + c0 * s, y + r0 * s, s, s, c); fb.rect(cx + 3 * s, y + (r0 + 1) * s, s, s, c);
+      }
+      cx += 8 * s;
+    }
+    return cx;
+  }
+  const len8 = (font, str) => (font.upper ? Array.from(str).reduce((n, ch) => n + (ACC[ch] ? 2 : 1), 0) : Array.from(str).length);
+  const w8 = (font, str, s) => len8(font, str) * 8 * s - s;
+  const VACC = { g: [[-2, 1], [-1, 2]], a: [[-2, 3], [-1, 2]] };
+  function text5(fb, str, x, y, p, d, ink) {
+    let plain = '';
+    const marks = [];
+    Array.from(str.toUpperCase()).forEach((ch, i) => { const a = ACC[ch]; if (a) { plain += a[0]; marks.push([i, VACC[a[1]]]); } else plain += ch; });
+    const end = fb.vfdText(plain, x, y, p, d, ink);
+    for (const [i, pts] of marks) for (const [r, col] of pts) {
+      const gx = x + i * 6 * p + col * p, gy = y + r * p;
+      if (ink.h != null) fb.rect(gx - 1, gy - 1, d + 2, d + 2, ink.h);
+      fb.rect(gx, gy, d, d, ink.c);
+    }
+    return end;
+  }
+  const w5 = (str, p) => Array.from(str).length * 6 * p - p;
+  // word wrap to n characters a line; null if it needs more than lines
+  function wrap(str, n, lines, measure = (s) => Array.from(s).length) {
+    const out = [];
+    let cur = '';
+    for (const word of str.split(/\s+/)) {
+      const next = cur ? cur + ' ' + word : word;
+      if (measure(next) <= n) cur = next;
+      else { if (cur) out.push(cur); cur = word; }
+    }
+    if (cur) out.push(cur);
+    return out.length <= lines ? out : null;
+  }
+  // the biggest size whose wrap fits: sizes [[scale, charsPerLine, lines], ...]
+  function fit(str, sizes, measure) {
+    for (const [s, n, l] of sizes) { const w = wrap(str, n, l, measure); if (w) return { s, lines: w }; }
+    const [s, n, l] = sizes[sizes.length - 1];
+    return { s, lines: (wrap(str, n, 99, measure) || [str]).slice(0, l) };
+  }
+
+  // ================================================================ VFD
+  const V = { BG: 0x000808, GHOST: 0x082021, HALO: 0x004942, LIT: 0x73F7E6, DIM: 0x42968C, HOT: 0xFF41B5, HOTH: 0x6B1042 };
+  // an envelope in VFD dots, 9x7 cells
+  const ENV = ['#########', '##.....##', '#.#...#.#', '#..#.#..#', '#...#...#', '#.......#', '#########'];
+  function envelope(fb, x, y, p, ink) {
+    ENV.forEach((row, j) => Array.from(row).forEach((ch, i) => {
+      if (ink.h != null && ch === '#') fb.rect(x + i * p - 1, y + j * p - 1, p, p, ink.h);
+      fb.rect(x + i * p, y + j * p, p - 1, p - 1, ch === '#' ? ink.c : ink.g);
+    }));
+  }
+  // A: a departure board. The header holds the envelope, the title in magenta and the time; the message on a grid of
+  // ghost cells, as big as it fits.
+  function vfdA(fb, m, t) {
+    fb.clear(V.BG);
+    const blink = Math.floor(t / 600) % 2 === 0;
+    envelope(fb, 10, 8, 3, blink ? { c: V.HOT, h: V.HOTH, g: V.GHOST } : { c: V.DIM, g: V.GHOST });
+    text5(fb, m.title || 'Messaggio', 46, 8, 3, 2, m.title ? { c: V.HOT, h: V.HOTH } : { c: V.DIM });
+    text5(fb, TIME, W - 10 - w5(TIME, 3), 8, 3, 2, { c: V.LIT, h: V.HALO });
+    fb.rect(10, 34, W - 20, 1, V.HALO);
+    const f = fit(m.text, [[4, 25, 2], [3, 34, 3], [2, 51, 5]]);
+    const p = f.s, lh = 7 * p + (p > 2 ? 9 : 6), cols = Math.floor((W - 20 + p) / (6 * p));
+    const rows = Math.floor((H - 46) / lh), y0 = 44 + Math.floor((H - 44 - rows * lh) / 2);
+    for (let r = 0; r < rows; r++) fb.vfdText(' '.repeat(cols), 10, y0 + r * lh, p, p - 1, { c: V.GHOST, g: V.GHOST });
+    const top = Math.floor((rows - f.lines.length) / 2);
+    f.lines.forEach((l, i) => text5(fb, l, 10, y0 + (top + i) * lh, p, p - 1, { c: V.LIT, h: V.HALO, g: V.GHOST }));
+  }
+  // B: a ticker. The title stands in a magenta box on the left; the message runs through big letters from the right.
+  function vfdB(fb, m, t) {
+    fb.clear(V.BG);
+    const p = 5, y = 52, line = m.text + '   *   ';
+    const lw = Array.from(line).length * 6 * p, off = Math.floor(t / 14) % lw;
+    const boxW = m.title ? Math.max(120, w5(m.title, 3) + 28) : 0;
+    fb.clip(boxW + 14, 0, W, H);
+    fb.vfdText(' '.repeat(40), boxW + 14 - ((off % (6 * p))), y, p, p - 1, { c: V.GHOST, g: V.GHOST });
+    for (let x = W - off; x < W + 6 * p; x += lw) text5(fb, line, x, y, p, p - 1, { c: V.LIT, h: V.HALO });
+    for (let x = W - off - lw; x > -lw; x -= lw) text5(fb, line, x, y, p, p - 1, { c: V.LIT, h: V.HALO });
+    fb.noClip();
+    if (m.title) {
+      fb.frame(10, 40, boxW - 6, 60, V.HOT, 2); fb.frame(9, 39, boxW - 4, 62, V.HOTH, 1);
+      text5(fb, m.title, 10 + Math.floor((boxW - 6 - w5(m.title, 3)) / 2), 60, 3, 2, { c: V.HOT, h: V.HOTH });
+    }
+    text5(fb, TIME, 10, 150, 2, 2, { c: V.DIM });
+    text5(fb, 'tocca per chiudere', W - 10 - w5('tocca per chiudere', 2), 150, 2, 2, { c: V.DIM });
+  }
+
+  // ================================================================ C64-style
+  const C = { BLACK: 0x000000, WHITE: 0xFFFFFF, RED: 0x88392F, CYAN: 0x70A4B2, PURPLE: 0x6F3D86, GREEN: 0x588D43,
+    BLUE: 0x352879, YELLOW: 0xB8C76F, ORANGE: 0x6F4F25, BROWN: 0x433900, LRED: 0x9A6759, DGREY: 0x444444,
+    GREY: 0x6C6C6C, LGREEN: 0x9AD284, LBLUE: 0x6C5EB5, LGREY: 0x959595 };
+  // A: the BASIC screen. The title as the boot banner, the message printed in white, READY. and the cursor.
+  function c64A(fb, m, t) {
+    fb.clear(C.LBLUE);
+    fb.rect(6, 6, W - 12, H - 12, C.BLUE);
+    const f = F.c64, X = 20;
+    const banner = '**** ' + (m.title || 'Messaggio') + ' ****';
+    text8(fb, f, banner, Math.floor((W - w8(f, banner, 2)) / 2), 14, 2, C.LBLUE);
+    const fl = fit(m.text, [[2, 36, 5]], (s) => len8(f, s));
+    let row = 2;
+    fl.lines.forEach((l) => text8(fb, f, l, X, 14 + (row++) * 18, 2, C.WHITE));
+    row = Math.max(row + 1, 7);
+    if (row <= 7) {
+      text8(fb, f, 'READY.', X, 14 + row * 18, 2, C.LBLUE);
+      if (Math.floor(t / 400) % 2 === 0) fb.rect(X + w8(f, 'READY.', 2) + 6, 14 + row * 18, 16, 16, C.LBLUE);
+    }
+  }
+  // B: loading. The border flashes in raster bars, as a tape loaded; the message on the blue screen.
+  function c64B(fb, m, t) {
+    const BARS = [C.RED, C.CYAN, C.PURPLE, C.GREEN, C.BLUE, C.YELLOW, C.ORANGE, C.LGREEN, C.LBLUE, C.LRED];
+    const seed = Math.floor(t / 60);
+    for (let y = 0, k = 0; y < H; k++) { const h = 3 + ((seed * 7 + k * 13) % 9); fb.rect(0, y, W, h, BARS[(seed + k * 3) % BARS.length]); y += h; }
+    fb.rect(24, 16, W - 48, H - 32, C.BLUE);
+    const f = F.c64, X = 40;
+    let row = 0;
+    if (m.title) { text8(fb, f, 'FOUND ' + m.title, X, 24, 2, C.LBLUE); row = 2; }
+    const fl = fit(m.text, [[2, 34, m.title ? 4 : 6]], (s) => len8(f, s));
+    fl.lines.forEach((l) => text8(fb, f, l, X, 24 + (row++) * 18, 2, C.WHITE));
+  }
+
+  // ================================================================ Amiga-style
+  const A = { BG: 0x0055AA, DEEP: 0x004488, WHITE: 0xFFFFFF, BLACK: 0x000022, OR: 0xFF8800, GREY: 0xAAAAAA };
+  function bevel(fb, x, y, w, h, inset) {
+    fb.rect(x, y, w, 1, inset ? A.BLACK : A.WHITE); fb.rect(x, y, 1, h, inset ? A.BLACK : A.WHITE);
+    fb.rect(x, y + h - 1, w, 1, inset ? A.WHITE : A.BLACK); fb.rect(x + w - 1, y, 1, h, inset ? A.WHITE : A.BLACK);
+  }
+  // A: a System Request. A requester window over the Workbench: the title in its bar, the message, an OK gadget.
+  function amigaA(fb, m, t) {
+    fb.clear(A.BG);
+    // the screen's title bar behind
+    fb.rect(0, 0, W, 12, A.WHITE);
+    text8(fb, F.amiga, 'Phosphor', 6, 2, 1, A.BLACK);
+    const x = 16, y = 18, w = W - 32, h = H - 26;
+    fb.rect(x + 6, y + 6, w, h, A.DEEP);
+    fb.rect(x, y, w, h, A.BG); bevel(fb, x, y, w, h, false);
+    fb.rect(x + 2, y + 2, w - 4, 20, A.WHITE);
+    for (let yy = y + 6; yy < y + 20; yy += 3) fb.rect(x + 30 + w8(F.amiga, m.title || 'Messaggio', 2) + 24, yy, w - 80 - w8(F.amiga, m.title || 'Messaggio', 2), 1, A.BG);
+    fb.rect(x + 6, y + 5, 16, 14, A.BG); fb.rect(x + 11, y + 9, 6, 6, A.WHITE);
+    text8(fb, F.amiga, m.title || 'Messaggio', x + 30, y + 4, 2, A.BLACK);
+    const f = F.amiga, fl = fit(m.text, [[2, 36, 4]], (s) => Array.from(s).length);
+    const bodyTop = y + 30, bodyH = h - 30 - 38, lh = 22;
+    const ty = bodyTop + Math.floor((bodyH - fl.lines.length * lh) / 2);
+    fl.lines.forEach((l, i) => text8(fb, f, l, x + 18, ty + i * lh, 2, A.WHITE, { dx: 2, dy: 2, c: A.BLACK }));
+    const bw = 76, bx = x + w - bw - 12, by = y + h - 34, on = t % 4000 > 3700;
+    fb.rect(bx, by, bw, 26, on ? A.OR : A.BG); bevel(fb, bx, by, bw, 26, on);
+    text8(fb, f, 'OK', bx + Math.floor((bw - w8(f, 'OK', 2)) / 2), by + 5, 2, on ? A.BLACK : A.WHITE);
+    text8(fb, f, TIME, x + 18, by + 5, 2, A.BLACK);
+  }
+  // B: Guru Meditation, for an urgent message (a title starting with "!"): black, a red frame that blinks.
+  function amigaB(fb, m, t) {
+    fb.clear(0x000000);
+    const RED = 0xFF2200, on = t % 1400 < 900;
+    if (on) fb.frame(6, 6, W - 12, H - 12, RED, 6);
+    const f = F.amiga, title = (m.title || 'Messaggio').replace(/^!/, '');
+    const head = 'Guru Meditation #' + title;
+    text8(fb, f, head, Math.floor((W - w8(f, head, 2)) / 2), 22, 2, RED);
+    const fl = fit(m.text, [[2, 36, 4]], (s) => Array.from(s).length);
+    const y0 = 52 + Math.floor((4 - fl.lines.length) * 20 / 2);
+    fl.lines.forEach((l, i) => text8(fb, f, l, Math.floor((W - w8(f, l, 2)) / 2), y0 + i * 20, 2, RED));
+  }
+
+  // ================================================================ 2600-style
+  const T = { BG: 0x000000, PF: 0x181A50, WHITE: 0xECECEC, DIM: 0xA0A0C8, OR: 0xFCBC74, GREEN: 0x5CBA5C };
+  const BANDS = [0xFCFC68, 0xFCBC74, 0xFC9C5C, 0xE87C5C, 0xD45C5C, 0xB83C3C];
+  // A: the cartridge screen. Playfield stripes, the title big in orange, every line of the message in its own band.
+  function atariA(fb, m, t) {
+    fb.clear(T.BG);
+    const pf = [0xB83C3C, 0xD45C5C, 0xFC9C5C, 0xFCBC74];
+    pf.forEach((c, i) => { fb.rect(0, i * 2, W, 2, c); fb.rect(0, H - 2 - i * 2, W, 2, c); });
+    let y = 18;
+    if (m.title) { text5(fb, m.title, 16, y, 4, 4, { c: T.OR }); text5(fb, TIME, W - 16 - w5(TIME, 3), y + 4, 3, 3, { c: T.GREEN }); y += 44; }
+    const f = fit(m.text, m.title ? [[4, 25, 2], [3, 34, 3]] : [[4, 25, 3], [3, 34, 4]]);
+    const lh = 7 * f.s + 8;
+    f.lines.forEach((l, i) => text5(fb, l, 16, y + i * lh, f.s, f.s, { c: BANDS[(i * 2) % BANDS.length] }));
+  }
+  // B: Adventure. The message in a room of chunky walls with an open door; the square player blinks by the text.
+  function atariB(fb, m, t) {
+    fb.clear(T.BG);
+    const WALL = 0xD4A04C, BL = 16;
+    fb.rect(0, 0, W, BL, WALL); fb.rect(0, H - BL, W, BL, WALL);
+    fb.rect(0, 0, BL * 2, H, WALL); fb.rect(W - BL * 2, 0, BL * 2, H, WALL);
+    fb.rect(W / 2 - 48, H - BL, 96, BL, T.BG);  // the door
+    const f = fit(m.text, m.title ? [[4, 22, 2], [3, 30, 2], [2, 45, 3]] : [[4, 22, 3], [3, 30, 3], [2, 45, 5]]);
+    const lh = 7 * f.s + (f.s > 2 ? 10 : 7), th = m.title ? 34 : 0;
+    let y = BL + Math.floor((H - 2 * BL - th - f.lines.length * lh + 8) / 2);
+    if (m.title) { text5(fb, m.title, 48, y, 3, 3, { c: T.GREEN }); y += th; }
+    f.lines.forEach((l, i) => text5(fb, l, 48, y + i * lh, f.s, f.s, { c: T.WHITE }));
+    const last = f.lines[f.lines.length - 1];
+    if (t % 600 < 400) fb.rect(48 + w5(last, f.s) + 12, y + (f.lines.length - 1) * lh, 4 * f.s + 4, 7 * f.s, BANDS[Math.floor(t / 600) % BANDS.length]);
+  }
+
+  const THEMES = {
+    vfd: { name: 'VFD', variants: [['a', 'A · Tabellone', vfdA], ['b', 'B · Scorrevole', vfdB]] },
+    c64: { name: 'C64-style', variants: [['a', 'A · READY.', c64A], ['b', 'B · Caricamento da nastro', c64B]] },
+    amiga: { name: 'Amiga-style', variants: [['a', 'A · System Request', amigaA], ['b', 'B · Guru Meditation (urgente)', amigaB]] },
+    atari: { name: '2600-style', variants: [['a', 'A · Cartuccia', atariA], ['b', 'B · Adventure', atariB]] },
+  };
+  const render = (fb, theme, variant, sample, t) => THEMES[theme].variants.find((v) => v[0] === variant)[2](fb, SAMPLES[sample], t);
+  G.PHM = { THEMES, SAMPLES, render, still: 300 };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+(function () {
+  const { Fb } = PH, { THEMES, render } = PHM;
+  const DESC = {
+    vfd: 'A: tabellone con la busta che lampeggia, il titolo in magenta, l\'ora e il messaggio sulla griglia di celle spente. B: il titolo in un riquadro e il messaggio che scorre a lettere grandi.',
+    c64: 'A: lo schermo BASIC, il titolo come banner di avvio e il messaggio stampato, poi READY. e il cursore. B: il bordo a barre di colore come durante il caricamento da nastro.',
+    amiga: 'A: una finestra di richiesta del Workbench con il titolo nella barra e il gadget OK. B: Guru Meditation, cornice rossa che lampeggia, per i messaggi urgenti.',
+    atari: 'A: schermata della cartuccia, titolo grande e ogni riga in una banda di colore. B: una stanza di Adventure con la porta aperta e il quadratino del giocatore accanto al testo.',
+  };
+  let playing = true;
+  const host = document.getElementById('themes'), cards = [];
+  for (const key of Object.keys(THEMES)) {
+    const sec = document.createElement('section');
+    sec.id = key;
+    sec.innerHTML = `<h2>${THEMES[key].name}</h2><p class="desc">${DESC[key]}</p><div class="grid"></div>`;
+    host.appendChild(sec);
+    const grid = sec.querySelector('.grid');
+    for (const [v, label] of THEMES[key].variants) for (const [sm, sl] of [['short', 'corto, con titolo'], ['long', 'lungo, senza titolo']]) {
+      const fig = document.createElement('figure');
+      fig.innerHTML = `<figcaption>${label} · ${sl}</figcaption><canvas width="640" height="172"></canvas>`;
+      grid.appendChild(fig);
+      const cv = fig.querySelector('canvas');
+      const card = { key, v, sm, cv, ctx: cv.getContext('2d'), fb: new Fb(), seen: false, phase: Math.random() * 4000 };
+      card.img = card.ctx.createImageData(640, 172);
+      cards.push(card);
+    }
+  }
+  const io = new IntersectionObserver((es) => { for (const e of es) { const c = cards.find((k) => k.cv === e.target); c.seen = e.isIntersecting; } });
+  cards.forEach((c) => io.observe(c.cv));
+  const draw = (c, t) => { render(c.fb, c.key, c.v, c.sm, t + c.phase); c.fb.rgba(c.img.data); c.ctx.putImageData(c.img, 0, 0); };
+  const play = document.getElementById('play');
+  play.addEventListener('click', () => { playing = !playing; play.setAttribute('aria-pressed', playing); });
+  cards.forEach((c) => draw(c, PHM.still - c.phase));
+  let last = 0;
+  function tick(now) {
+    if (playing && now - last > 45) { last = now; for (const c of cards) if (c.seen) draw(c, now); }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
