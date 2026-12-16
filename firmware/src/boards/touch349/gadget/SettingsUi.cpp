@@ -21,7 +21,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SAVER, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr, *it;                // in the list
@@ -38,6 +38,7 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "AUTO PAGE", "OTO SAYFA", "PAGINA AUTO", "AMBIENT PAGES TURN BY THEMSELVES", "SAHNELER KENDİLİĞİNDEN DÖNER", "LE SCENE CAMBIANO DA SOLE" },
   { "HOLIDAYS", "YILBAŞI", "FESTE", "WINTER LIGHTS ON THE SNOW PAGE", "KAR SAYFASINDA YILBAŞI IŞIKLARI", "LUCI DI FESTA NELLA PAGINA NEVE" },
   { "NIGHT DIM", "GECE KISMA", "NOTTURNO", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR", "SCHERMO PIÙ SCURO DI NOTTE" },
+  { "BATTERY", "PİL", "BATTERIA", "SAVER: LESS LIGHT, SLOWER SCENES", "TASARRUF: AZ IŞIK, YAVAŞ SAHNE", "RISPARMIO: MENO LUCE, SCENE LENTE" },
   { "PAGES", "SAYFALAR", "PAGINE", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE", "TOCCA IL NOME: MOSTRA/NASCONDI" },
   { "HELP", "YARDIM", "AIUTO", nullptr, nullptr, nullptr },
   { "WI-FI", "WI-FI", "WI-FI", nullptr, nullptr, nullptr },
@@ -56,9 +57,9 @@ static const HelpPage HELP_PAGES[] = {
     { "SAĞA/SOLA KAYDIR: SAYFA", "YUKARI/AŞAĞI KAYDIR: SES", "EKRANDAKİLERE DOKUN, BASILI TUT", "UYGULAMADA: YANA KAYDIR = GERİ" },
     { "SCORRI SX/DX: ALTRA PAGINA", "SCORRI SU/GIÙ: VOLUME", "TOCCA O TIENI GLI ELEMENTI", "IN APP: SCORRI DI LATO = ESCI" } },
   { "CLOCK", "SAAT", "OROLOGIO",
-    { "TAP THE BELL: ALARM ON/OFF", "TAP ALARM HOURS: +1 HOUR", "TAP ALARM MINUTES: +5 MIN", "HOLD: ALARM ON/OFF" },
-    { "ZİLE DOKUN: ALARM AÇ/KAPA", "ALARM SAATİNE DOKUN: +1 SAAT", "DAKİKAYA DOKUN: +5 DAKİKA", "BASILI TUT: ALARM AÇ/KAPA" },
-    { "TOCCA LA CAMPANA: SVEGLIA ON/OFF", "TOCCA ORE SVEGLIA: +1 ORA", "TOCCA MINUTI SVEGLIA: +5 MIN", "TIENI PREMUTO: SVEGLIA ON/OFF" } },
+    { "BELL: DAILY, WEEKDAYS, ONCE, OFF", "TAP ALARM HOURS +1, MINUTES +5", "HOLD: ALARM ON/OFF", "RINGING: TAP +10 MIN, HOLD OFF" },
+    { "ZİL: HER GÜN/HAFTA İÇİ/TEK/KAPALI", "ALARM SAATİNE DOKUN +1, DAKİKA +5", "BASILI TUT: ALARM AÇ/KAPA", "ÇALARKEN: DOKUN +10 DK, TUT KAPAT" },
+    { "CAMPANA: SEMPRE/FERIALI/1 VOLTA", "TOCCA ORE SVEGLIA +1, MINUTI +5", "TIENI PREMUTO: SVEGLIA ON/OFF", "SUONA: TOCCA +10 MIN, TIENI OFF" } },
   { "RADIO", "RADYO", "RADIO",
     { "TAP: PLAY / STOP", "GENRE KEY: PLAY, AGAIN: NEXT", "HOLD THE EQUALIZER: NEW LOOK", "HOLD THE DANCERS: CHANGE" },
     { "DOKUN: ÇAL / DURDUR", "TÜR: ÇAL, TEKRAR: SONRAKİ", "EKOLAYZIRA BASILI TUT: DEĞİŞ", "DANSÇILARA BASILI TUT: DEĞİŞ" },
@@ -67,6 +68,10 @@ static const HelpPage HELP_PAGES[] = {
     { "TAP: START / PAUSE", "HOLD: RESET", "TIMER KEYS: ADD MINUTES", "HOURGLASS: TILT TO POUR" },
     { "DOKUN: BAŞLAT / DURAKLAT", "BASILI TUT: SIFIRLA", "SAYAÇ TUŞLARI: DAKİKA EKLE", "KUM SAATİ: EĞ, KUM AKSIN" },
     { "TOCCA: AVVIA / PAUSA", "TIENI PREMUTO: AZZERA", "TASTI TIMER: AGGIUNGI MINUTI", "CLESSIDRA: INCLINALA" } },
+  { "MOVE", "HAREKET", "MOVIMENTO",
+    { "25 MIN SITTING, 5 MIN MOVING", "TAP: START / PAUSE", "HOLD: RESET", "RUNS ON UNDER THE OTHER PAGES" },
+    { "25 DK OTUR, 5 DK HAREKET ET", "DOKUN: BAŞLAT / DURAKLAT", "BASILI TUT: SIFIRLA", "BAŞKA SAYFADAYKEN DE ÇALIŞIR" },
+    { "25 MIN SEDUTI, 5 MIN IN MOTO", "TOCCA: AVVIA / PAUSA", "TIENI PREMUTO: AZZERA", "VA AVANTI ANCHE SU ALTRE PAGINE" } },
   { "SCENES", "SAHNELER", "SCENE",
     { "FISH TANK: TAP TO FEED", "FIREPLACE: TAP, CAT WAKES", "LIGHTHOUSE: TAP, BIG WAVE", "LAVA LAMP: TAP, NEW COLORS" },
     { "AKVARYUM: DOKUN, YEM AT", "ŞÖMİNE: DOKUN, KEDİ UYANSIN", "FENER: DOKUN, BÜYÜK DALGA", "LAV LAMBASI: DOKUN, YENİ RENK" },
@@ -344,6 +349,7 @@ static void change(int dir)
     }
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
+    case SAVER: apply((String("saver=") + ((int)settings::saver() + dir + settings::SAVER_MODES) % settings::SAVER_MODES + "\n").c_str()); break;
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -462,6 +468,14 @@ static void drawValue()
         value = w;
         note = String(L("SCREEN TO ", "EKRAN %", "SCHERMO AL ")) + settings::NIGHT_DIM_PCT + L("%", "", "%");
       }
+      break;
+    }
+    case SAVER: {
+      static const char *const EN[] = { "BELOW 20%", "ON", "OFF" };
+      static const char *const TR[] = { "%20 ALTINDA", "AÇIK", "KAPALI" };
+      static const char *const IT[] = { "SOTTO IL 20%", "SEMPRE", "OFF" };
+      value = L(EN[(int)settings::saver()], TR[(int)settings::saver()], IT[(int)settings::saver()]);
+      if (settings::saver() == settings::Saver::Low) note = L("UNTIL IT IS CHARGED", "ŞARJ OLANA KADAR", "FINCHÉ NON È CARICA");
       break;
     }
     default: break;

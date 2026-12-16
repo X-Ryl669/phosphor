@@ -20,6 +20,8 @@ struct Values {
   bool fahr = false;
   int focus = 25, short_b = 5, long_b = 15;
   int night = 0;  // night dim window, index into NIGHTS (0 = off)
+  int saver = 0;  // a Saver value
+  uint8_t days = 0;  // alarm days, bit 0 = Monday
   String hide;    // comma list of hidden page keys
   bool assist_bot = false;  // assistant visual: KITT voice box or the bot face
   String ota = ASSIST_DEFAULT_OTA;
@@ -66,6 +68,11 @@ static String serialize(const Values &v)
   out += String("h24=") + (v.h24 ? "1" : "0") + "\n";
   out += String("unit=") + (v.fahr ? "f" : "c") + "\n";
   out += "night=" + String(v.night) + "\n";
+  out += "saver=" + String(v.saver) + "\n";
+  out += "days=";
+  for (int d = 0; d < 7; d++)
+    if (v.days >> d & 1) out += char('1' + d);
+  out += "\n";
   out += "hide=" + v.hide + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
@@ -100,6 +107,12 @@ static bool parse(const String &body, Values &v, String &err)
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
+    else if (k == "saver") v.saver = constrain(val.toInt(), 0, SAVER_MODES - 1);
+    else if (k == "days") {
+      v.days = 0;
+      for (char c : val)
+        if (c >= '1' && c <= '7') v.days |= 1 << (c - '1');
+    }
     else if (k == "hide") {
       val.trim();
       val.toLowerCase();
@@ -253,6 +266,8 @@ const char *langCode(Lang l) { return l == Lang::TR ? "tr" : l == Lang::IT ? "it
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }
 int nightMode() { return cur.night; }
+Saver saver() { return (Saver)cur.saver; }
+uint8_t alarmDays() { return cur.days; }
 // Window of each night mode as start and end minute of the day (it wraps past midnight when start > end).
 bool nightWindow(int mode, int &start_min, int &end_min)
 {

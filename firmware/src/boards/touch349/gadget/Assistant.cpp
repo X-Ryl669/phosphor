@@ -325,8 +325,8 @@ struct Tool {
 };
 static const Tool TOOLS[] = {
   { "self.get_device_status",
-    "Current state of this desk gadget: theme, radio (on/off, station, song), speaker volume 0-100, alarm time and "
-    "whether it is on, countdown timer. Call it first to answer questions about the device or before changing a value "
+    "Current state of this desk gadget: theme, radio (on/off, station, song), speaker volume 0-100, alarm time, "
+    "whether it is on, how often it rings and any snooze, countdown timer, movement reminder. Call it first to answer questions about the device or before changing a value "
     "relative to the current one (e.g. louder).",
     "{\"type\":\"object\",\"properties\":{}}" },
   { "self.audio_speaker.set_volume", "Set the speaker volume (radio and voice), 0-100.",
@@ -338,8 +338,13 @@ static const Tool TOOLS[] = {
     "the last station. It starts when you have finished speaking.",
     "{\"type\":\"object\",\"properties\":{\"station\":{\"type\":\"string\"}}}" },
   { "self.radio.stop", "Stop the radio.", "{\"type\":\"object\",\"properties\":{}}" },
-  { "self.alarm.set", "Set the alarm clock to a time of day (24 h, HH:MM) and switch it on.",
-    "{\"type\":\"object\",\"properties\":{\"time\":{\"type\":\"string\",\"description\":\"HH:MM\"}},\"required\":[\"time\"]}" },
+  { "self.alarm.set",
+    "Set the alarm clock to a time of day (24 h, HH:MM) and switch it on. repeat: daily, weekdays (Monday to Friday), "
+    "days (the days picked on the settings page) or once (off after it rings); left out = unchanged.",
+    "{\"type\":\"object\",\"properties\":{\"time\":{\"type\":\"string\",\"description\":\"HH:MM\"},"
+    "\"repeat\":{\"type\":\"string\",\"enum\":[\"daily\",\"weekdays\",\"days\",\"once\"]}},\"required\":[\"time\"]}" },
+  { "self.alarm.snooze", "Silence the ringing alarm for ten minutes; it rings again after.",
+    "{\"type\":\"object\",\"properties\":{}}" },
   { "self.alarm.switch", "Switch the alarm on or off (keeps its time); also stops a ringing alarm when off.",
     "{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"}},\"required\":[\"on\"]}" },
   { "self.timer.start", "Start the countdown timer (up to 99 minutes); it beeps when done.",
@@ -349,9 +354,9 @@ static const Tool TOOLS[] = {
     "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\",\"enum\":[\"vfd\",\"c64\",\"amiga\",\"atari\"]}},\"required\":[\"theme\"]}" },
   { "self.screen.show_page",
     "Show a page of the device when you have finished speaking: clock, radio, weather, timer, study (focus timer), "
-    "hourglass, aquarium, snow, fire (fireplace), sea (lighthouse), wave (ship), lava (lava lamp).",
+    "move (reminder to get up: 25 min sitting, 5 min walking), hourglass, aquarium, snow, fire (fireplace), sea (lighthouse), wave (ship), lava (lava lamp).",
     "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"radio\",\"weather\",\"timer\",\"study\","
-    "\"hourglass\",\"aquarium\",\"snow\",\"fire\",\"sea\",\"wave\",\"lava\"]}},\"required\":[\"page\"]}" },
+    "\"move\",\"hourglass\",\"aquarium\",\"snow\",\"fire\",\"sea\",\"wave\",\"lava\"]}},\"required\":[\"page\"]}" },
 };
 
 static const char *argStr(const cJSON *args, const char *key)
@@ -396,14 +401,25 @@ static bool callTool(const char *name, const cJSON *args, String &text)
       text = "time must be HH:MM";
       return false;
     }
+    String repeat = argStr(args, "repeat");
+    if (repeat.length()) {
+      String r = runCommand("alarm", repeat);
+      if (r.indexOf("\"error\"") >= 0) {
+        text = r;
+        return false;
+      }
+    }
     runCommand("alarm", t);
-    text = "alarm set to " + t + " and on";
+    text = "alarm set to " + t + " and on" + (repeat.length() ? ", " + repeat : String(""));
   } else if (!strcmp(name, "self.alarm.switch")) {
     const cJSON *on = cJSON_GetObjectItem(args, "on");
     bool b = cJSON_IsTrue(on);
     if (!b) runCommand("alarm", "stop");
     runCommand("alarm", b ? "on" : "off");
     text = b ? "alarm on" : "alarm off";
+  } else if (!strcmp(name, "self.alarm.snooze")) {
+    runCommand("alarm", "snooze");
+    text = "alarm snoozed for ten minutes";
   } else if (!strcmp(name, "self.timer.start")) {
     int secs = argInt(args, "minutes", 0) * 60 + argInt(args, "seconds", 0);
     if (secs <= 0) {

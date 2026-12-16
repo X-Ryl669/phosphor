@@ -59,6 +59,9 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 .pages label.off { color: var(--dim); }
 .pages input { accent-color: var(--lit); width: 18px; height: 18px; margin: 0; }
 .hint { color: var(--dim); font-size: 13px; margin: 8px 0 0; }
+#days { display: flex; max-width: 420px; }
+#days button { flex: 1; padding: 9px 0; }
+#days button + button { border-left: 1px solid var(--line); }
 .add { margin-top: 18px; padding: 14px; border: 1px dashed var(--ghost); border-radius: var(--r); }
 .tabs { display: flex; gap: 6px; margin-bottom: 12px; }
 .bar { position: fixed; left: 0; right: 0; bottom: 0; background: color-mix(in srgb, var(--bg) 92%, transparent); border-top: 1px solid var(--line); backdrop-filter: blur(6px); }
@@ -94,7 +97,16 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
         <div class="seg" id="unit"><button data-v="c">°C</button><button data-v="f">°F</button></div></div>
       <div class="shrink"><label id="t-night">Night dim (screen at 15%)</label>
         <div class="seg" id="night"><button data-v="0">Off</button><button data-v="1">22:00-07:00</button><button data-v="2">23:00-07:00</button><button data-v="3">00:00-08:00</button></div></div>
+      <div class="shrink"><label id="t-saver">Battery saver (less light, slower scenes)</label>
+        <div class="seg" id="saver"><button data-v="0" id="t-saver-low">Below 20%</button><button data-v="1" id="t-saver-on">On</button><button data-v="2" id="t-saver-off">Off</button></div></div>
     </div>
+  </section>
+
+  <section>
+    <h2 id="t-alarm">Alarm</h2>
+    <label id="t-days">Days it rings on</label>
+    <div class="seg" id="days" role="group" aria-labelledby="t-days"></div>
+    <p class="hint" id="t-days-hint">Pick none to leave it to the bell on the clock: every day, weekdays, one time or off. With days picked, the bell has a step for them too. The time and on/off are set on the clock.</p>
   </section>
 
   <section>
@@ -158,11 +170,13 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
 
 <script>
 const $ = s => document.querySelector(s);
-let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', hide: '', assist: 'kitt', ota: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
+let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0', saver: '0', days: '', hide: '', assist: 'kitt', ota: '', focus: 25, short: 5, long: 15, groups: [], stations: [] };
 
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
-  't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
+  't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-saver': 'Pil tasarrufu (az ışık, yavaş sahneler)', 't-saver-low': '%20 altında', 't-saver-on': 'Açık', 't-saver-off': 'Kapalı',
+  't-alarm': 'Alarm', 't-days': 'Çaldığı günler', 't-days-hint': 'Hiçbirini seçmezsen saatteki zil belirler: her gün, hafta içi, tek sefer ya da kapalı. Gün seçersen zilde onlar için de bir adım olur. Saati ve aç/kapa saat sayfasında.',
+  't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
   't-assist': 'Asistan', 't-assist-look': 'Görünüm', 't-ota': 'Sunucu (xiaozhi OTA adresi)', 't-ota-hint': 'İlk seferde cihaz 6 haneli bir kod gösterir: cihazı bağlamak için xiaozhi.me’de (ya da kendi sunucunda) gir. Açık kaynak bir xiaozhi sunucusu da olur: OTA adresini buraya yaz.',
@@ -170,7 +184,9 @@ const TR = {
 };
 const IT = {
   't-title': 'Impostazioni', 't-sub': 'Le modifiche valgono sul dispositivo appena premi Salva.', 't-loc': 'Posizione', 't-now': 'Meteo e ora per',
-  't-disp': 'Schermo', 't-lang': 'Lingua', 't-clock': 'Orologio', 't-unit': 'Temperatura', 't-night': 'Notturno (schermo al 15%)', 't-pages': 'Pagine', 't-pages-hint': 'Le pagine che scorri sul dispositivo. Togli la spunta a quelle che non vuoi; l’orologio e questa pagina di impostazioni restano sempre.', 't-pomo': 'Timer focus (minuti)', 't-focus': 'Focus',
+  't-disp': 'Schermo', 't-lang': 'Lingua', 't-clock': 'Orologio', 't-unit': 'Temperatura', 't-night': 'Notturno (schermo al 15%)', 't-saver': 'Risparmio batteria (meno luce, scene più lente)', 't-saver-low': 'Sotto il 20%', 't-saver-on': 'Sempre', 't-saver-off': 'Spento',
+  't-alarm': 'Sveglia', 't-days': 'Giorni in cui suona', 't-days-hint': 'Se non ne scegli nessuno decide la campana sull’orologio: ogni giorno, feriali, una volta o spenta. Se scegli dei giorni, la campana ha un passo anche per loro. L’ora e l’accensione si impostano sull’orologio.',
+  't-pages': 'Pagine', 't-pages-hint': 'Le pagine che scorri sul dispositivo. Togli la spunta a quelle che non vuoi; l’orologio e questa pagina di impostazioni restano sempre.', 't-pomo': 'Timer focus (minuti)', 't-focus': 'Focus',
   't-short': 'Pausa breve', 't-long': 'Pausa lunga', 't-radio': 'Radio',
   't-radio-hint': 'Ogni gruppo è un pulsante nella schermata radio (fino a 7). Toccando di nuovo un pulsante passi alla stazione successiva del gruppo.',
   't-assist': 'Assistente', 't-assist-look': 'Aspetto', 't-ota': 'Server (indirizzo OTA di xiaozhi)', 't-ota-hint': 'La prima volta il dispositivo mostra un codice di 6 cifre: inseriscilo su xiaozhi.me (o sul tuo server) per collegarlo. Va bene anche un server xiaozhi open source: scrivi qui il suo indirizzo OTA.',
@@ -203,7 +219,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\nassist=${S.assist || 'kitt'}\nota=${$('#ota').value.trim() || 'https://api.tenclass.net/xiaozhi/ota/'}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsaver=${S.saver || 0}\ndays=${S.days || ''}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\nassist=${S.assist || 'kitt'}\nota=${$('#ota').value.trim() || 'https://api.tenclass.net/xiaozhi/ota/'}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;
@@ -236,6 +252,8 @@ function render() {
   seg('night', String(S.night || '0'), v => { S.night = v; render(); dirty(); });
   seg('assist', S.assist || 'kitt', v => { S.assist = v; render(); dirty(); });
   if (document.activeElement !== $('#ota')) $('#ota').value = S.ota || '';
+  seg('saver', String(S.saver || '0'), v => { S.saver = v; render(); dirty(); });
+  renderDays();
   renderPages();
   texts();
   const box = $('#groups'); box.innerHTML = '';
@@ -267,10 +285,23 @@ function render() {
   fillGroupSelect();
 }
 const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 1], ['radio', 'Radio', 'Radyo', 'Radio'], ['assistant', 'Assistant', 'Asistan', 'Assistente'], ['weather', 'Weather', 'Hava durumu', 'Meteo'],
-  ['timer', 'Timer', 'Sayaç', 'Timer'], ['study', 'Focus', 'Odak', 'Focus'], ['hourglass', 'Hourglass', 'Kum saati', 'Clessidra'],
+  ['timer', 'Timer', 'Sayaç', 'Timer'], ['study', 'Focus', 'Odak', 'Focus'], ['move', 'Move', 'Hareket', 'Movimento'], ['hourglass', 'Hourglass', 'Kum saati', 'Clessidra'],
   ['aquarium', 'Fish tank', 'Akvaryum', 'Acquario'], ['snow', 'Snow', 'Kar', 'Neve'], ['fire', 'Fireplace', 'Şömine', 'Camino'],
   ['sea', 'Lighthouse', 'Fener', 'Faro'], ['wave', 'Ship', 'Gemi', 'Nave'], ['lava', 'Lava lamp', 'Lav lambası', 'Lampada lava'],
   ['tools', 'Tools', 'Araçlar', 'Strumenti'], ['play', 'Play', 'Oyun', 'Giochi'], ['settings', 'Settings', 'Ayarlar', 'Impostazioni', 1]];
+const DAYS = { en: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'], tr: ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'], it: ['Lun', 'Mar', 'Mer', 'Gio', 'Ven', 'Sab', 'Dom'] };
+function renderDays() {
+  const box = $('#days'), on = new Set(S.days || '');
+  box.innerHTML = '';
+  (DAYS[S.lang] || DAYS.en).forEach((name, i) => {
+    const b = document.createElement('button'), d = String(i + 1);
+    b.type = 'button'; b.textContent = name;
+    const mark = () => { b.className = on.has(d) ? 'on' : ''; b.setAttribute('aria-pressed', on.has(d)); };
+    mark();
+    b.onclick = () => { on.has(d) ? on.delete(d) : on.add(d); S.days = [...on].sort().join(''); mark(); dirty(); };
+    box.appendChild(b);
+  });
+}
 function renderPages() {
   const hidden = new Set((S.hide || '').split(',').filter(Boolean)), box = $('#pages');
   box.innerHTML = '';
