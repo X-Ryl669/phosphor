@@ -1614,6 +1614,8 @@ String Gadget_Command(const String &name, const String &arg)
     else if (arg == "ns0" || arg == "ns1") Assistant_SetClean(arg == "ns1");
     else if (arg == "dx0" || arg == "dx1") Assistant_SetDuplex(arg == "dx1");
     else if (arg == "aec0" || arg == "aec1") Assistant_SetAec(arg == "aec1");
+    else if (arg == "bi0" || arg == "bi1") Assistant_SetBargeIn(arg == "bi1");
+    else if (arg == "bid0" || arg == "bid1") Assistant_SetBargeDebug(arg == "bid1");
 
     return Assistant_Json();
   }

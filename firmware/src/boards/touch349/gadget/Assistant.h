@@ -37,6 +37,8 @@ bool Assistant_Connecting();   // listening, but the server has not answered yet
 bool Assistant_Chat();            // talk=chat and the conversation is open (the mic opens again after every answer)
 void Assistant_SetClean(bool on);  // noise suppression and the voice detector on the mic (on by default)
 void Assistant_SetAec(bool on);  // the echo canceller on the duplex (on by default)
+void Assistant_SetBargeIn(bool on);  // a voice over the answer stops it and is heard (on by default; needs the canceller)
+void Assistant_SetBargeDebug(bool on);  // one serial line per 32 ms of the answer: levels the barge-in judges
 void Assistant_SetDuplex(bool on);  // speaker and mics at once on I2S0 (on by default); off: they take turns
 String Assistant_Heard();      // what the server understood (stt)
 String Assistant_Said();       // the sentence being spoken

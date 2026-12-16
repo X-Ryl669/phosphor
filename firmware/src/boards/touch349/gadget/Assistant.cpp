@@ -144,7 +144,7 @@ static volatile bool aec_on = true;
 static aec_handle_t *aec = nullptr;
 static int aec_n = 0;
 static int16_t *aec_mic = nullptr, *aec_ref = nullptr, *aec_out = nullptr;
-static constexpr int CLEAN_N = 960 * 4;  // what the canceller gave, waiting for the encoder
+static constexpr int CLEAN_N = 960 * 8;  // what the canceller gave, waiting for the encoder (480 ms: a barge-in keeps it)
 static int16_t *clean_rb = nullptr;
 static uint32_t clean_w = 0, clean_r = 0;
 static double erle_in = 0, erle_out = 0;  // mic energy before and after, while the speaker plays
@@ -153,6 +153,52 @@ static volatile uint32_t mic_clip = 0, ref_clip = 0;
 static volatile bool want_free = false;  // the radio needs memory: close the idle connection
 static void freeForRadio() { want_free = true; }
 static volatile uint32_t clean_us = 0;
+
+// Barge-in: a voice over the answer stops it and is heard as the next question. Judged on the canceller's output,
+// 32 ms at a time: louder than what is left of the echo (bi_res dB under the speaker's signal on MIC3) and the
+// room (bi_nf), BI_RISE_DB over both, with the voice detector saying speech; BI_START points of that ends the answer.
+static constexpr float BI_RISE_DB = 8;
+static constexpr int BI_SKIP = 6, BI_START = 8;  // 32 ms chunks: the first 190 ms not judged, then ~260 ms of voice
+static volatile bool bi_on = true, bi_dbg = false, bi_hit = false;
+static bool bi_watch = false;
+static vad_handle_t bvad = nullptr;
+static int bi_n = 0, bi_score = 0;
+static float bi_res = 0, bi_nf = -100;
+static volatile float bi_out_db = -99;
+static volatile uint32_t bi_count = 0;
+static void biReset()
+{
+  bi_n = bi_score = 0;
+  bi_res = 0;
+  bi_nf = -100;
+  bi_hit = false;
+}
+static float dbAdd(float a, float b) { return 10 * log10f(powf(10, a / 10) + powf(10, b / 10)); }
+// one chunk of the answer: mic and reference in, the canceller's output out
+static void biChunk(const int16_t *out, int n, float mic_db, float rdb)
+{
+  float odb = rmsDb(out, n);
+  bi_out_db = odb;
+  bool voice = bvad && n >= 480 && vad_process(bvad, (int16_t *)out, MIC_RATE, 30) == VAD_SPEECH;
+  bool playing = rdb > -60;
+  if (++bi_n <= BI_SKIP) {
+    if (bi_n == BI_SKIP) bi_nf = odb;
+    if (playing) bi_res = odb - rdb;
+    return;
+  }
+  float expect = playing ? dbAdd(bi_nf, rdb + bi_res) : bi_nf;
+  bool loud = voice && odb > expect + BI_RISE_DB;
+  if (loud) bi_score++;
+  else if (bi_score > 0) bi_score--;
+  if (!loud) {  // learn the room and the echo left, only from what is not a voice
+    if (!playing || rdb + bi_res < bi_nf) bi_nf += (odb - bi_nf) * (odb < bi_nf ? 0.3f : 0.03f);
+    if (playing && odb > bi_nf + 3) bi_res += (odb - rdb - bi_res) * (odb - rdb < bi_res ? 0.1f : 0.05f);
+  }
+  if (bi_dbg)
+    Serial.printf("bi %4d mic %6.1f ref %6.1f out %6.1f exp %6.1f res %6.1f nf %6.1f v%d s%d\n", bi_n, mic_db, rdb, odb, expect,
+                  bi_res, bi_nf, voice, bi_score);
+  if (bi_on && bi_score >= BI_START && !bi_hit) bi_hit = true;
+}
 static void vadReset()
 {
   vad_n = vad_run = vad_quiet = 0;
@@ -613,6 +659,8 @@ static int speakGain()
 static void speakBegin()
 {
   Radio_PcmBegin();  // the amplifier on
+  biReset();
+  bi_watch = duplex();
   if (duplex()) Mic_SetGain(speakGain());
   erle_in = erle_out = 0;
   mic_clip = ref_clip = 0;
@@ -682,8 +730,8 @@ static void capPump()
     } else {
       memcpy(aec_out, aec_mic, n * 2);
     }
+    double mi = 0;
     if (ref_db > -50) {  // the speaker plays: how much of its echo went away
-      double mi = 0;
       for (int i = 0; i < n; i++) {
         mi += (double)aec_mic[i] * aec_mic[i];
         if (abs(aec_mic[i]) > 32000) mic_clip++;
@@ -694,6 +742,7 @@ static void capPump()
       if (erle_out > 0) erle_db = 10 * log10(erle_in / erle_out);
       mic_play_db = mi > 0 ? 10 * log10(mi / n) - 90.3 : -99;
     }
+    if (bi_watch && aec) biChunk(aec_out, n, ref_db > -50 ? (float)mic_play_db : rmsDb(aec_mic, n), ref_db);
     for (int i = 0; i < n; i++) {
       if (clean_w - clean_r >= (uint32_t)CLEAN_N) clean_r++;  // nobody reads (the voice plays): drop the oldest
       clean_rb[clean_w++ % CLEAN_N] = aec_out[i];
@@ -710,6 +759,7 @@ static bool cleanRead(int16_t *dst, int n)
 
 static void speakEnd(bool cut = false)
 {
+  bi_watch = false;
   if (cut) Mic_PlayFlush();
   for (int i = 0; i < 100 && Mic_PlayPending() > 0; i++) delay(10);
   if (Radio_PcmActive()) Radio_PcmEnd();
@@ -877,9 +927,10 @@ static void flushQueue()
   }
 }
 
-static void startListening(bool by_ear)
+static void startListening(bool by_ear, bool barge = false)
 {
   relisten = false;
+  int spoke_gain = speakGain();
   if (st == AssistState::Speaking) {
     if (session) sendSimple("abort");
     speakEnd(true);
@@ -896,8 +947,18 @@ static void startListening(bool by_ear)
       return;
     }
     Mic_SetGain(MIC_GAIN_DB);  // the voice may have lowered it
-    Mic_CapFlush();  // what was heard before the question
-    clean_r = clean_w;
+    if (barge && clean_rb) {  // the question began over the answer: keep what the canceller has of it, at this gain
+      uint32_t keep = min<uint32_t>(clean_w - clean_r, FRAME * 7);
+      clean_r = clean_w - keep;
+      float k = powf(10, (MIC_GAIN_DB - spoke_gain) / 20.0f);
+      for (uint32_t i = clean_r; i != clean_w; i++) {
+        int16_t &v = clean_rb[i % CLEAN_N];
+        v = (int16_t)constrain(lroundf(v * k), -32768, 32767);
+      }
+    } else {
+      Mic_CapFlush();  // what was heard before the question
+      clean_r = clean_w;
+    }
   } else if (!Mic_Start(MIC_GAIN_DB, &note)) {
     fail("mic: " + note);
     return;
@@ -908,6 +969,11 @@ static void startListening(bool by_ear)
   listen_sent = stop_pending = false;
   auto_listen = by_ear;
   vadReset();
+  if (barge) {  // already speaking: the room's floor from the answer, in the listening scale (+ the soft gain)
+    vad_n = VAD_SKIP + 1;
+    vad_floor = bi_nf + (MIC_GAIN_DB - spoke_gain) + 20 * log10f(SOFT_GAIN);
+    vad_speech = true;
+  }
   put(heard, "");
   put(said, "");
   setState(AssistState::Listening);
@@ -984,6 +1050,7 @@ static void assistTask(void *)
   opus_encoder_ctl(enc, OPUS_SET_COMPLEXITY(0));
   ns = ns_pro_create(10, 2, MIC_RATE);  // 10 ms frames only (it asserts otherwise); mode 2: the strongest
   wvad = vad_create_with_param(VAD_MODE_3, MIC_RATE, 30, 60, 60);
+  bvad = vad_create_with_param(VAD_MODE_3, MIC_RATE, 30, 60, 60);
   Serial.printf("assistant: noise suppression %s, voice detector %s\n", ns ? "ok" : "FAILED", wvad ? "ok" : "FAILED");
   opus_encoder_ctl(enc, OPUS_SET_DTX(1));
   for (;;) {
@@ -1077,6 +1144,14 @@ static void assistTask(void *)
       }
     }
     if (st != AssistState::Listening) capPump();  // the canceller keeps learning while the voice plays
+    if (bi_hit) {
+      bi_hit = false;
+      if (st == AssistState::Speaking && bi_watch && active) {
+        bi_count++;
+        Serial.printf("assistant: barge-in, out %.0f dB, floor %.0f dB, echo left %.0f dB\n", (float)bi_out_db, bi_nf, bi_res);
+        startListening(true, true);
+      }
+    }
     if (aec && !Mic_DuplexRunning()) aecDown();  // 12.6 KB of internal RAM back
     if (st == AssistState::Listening && dx_on && !Mic_DuplexRunning()) {  // the radio took I2S0 back
       chat_open = false;
@@ -1102,8 +1177,12 @@ static void assistTask(void *)
       }
     }
     if (ws && ws_wanted) ws->loop();
-    // keep the connection open while the page is shown, so a press can talk at once (the TLS handshake blocks ~1 s)
-    if (active && online && have_conn && st == AssistState::Ready && !ws_wanted && (int32_t)(millis() - retry_ms) >= 0) wsOpen();
+    // keep the connection open while the page is shown, so a press can talk at once (the TLS handshake blocks ~1 s);
+    // not while the radio plays: its stream and a handshake together took internal RAM down to 8 KB. A press stops
+    // the radio, then connects.
+    if (active && online && have_conn && st == AssistState::Ready && !ws_wanted && Radio_State() == RadioState::Off &&
+        (int32_t)(millis() - retry_ms) >= 0)
+      wsOpen();
     if (connecting && !session && millis() - ws_start_ms > CONNECT_MS) {
       wsClose();
       retry_ms = millis() + 20000;
@@ -1205,6 +1284,8 @@ void Assistant_SetClean(bool on) { clean_on = on; }
 void Assistant_SetDuplex(bool on) { dx_on = on; }
 
 void Assistant_SetAec(bool on) { aec_on = on; }
+void Assistant_SetBargeIn(bool on) { bi_on = on; }
+void Assistant_SetBargeDebug(bool on) { bi_dbg = on; }
 
 
 String Assistant_Heard() { return mx ? get(heard) : String(); }
@@ -1240,6 +1321,8 @@ String Assistant_Json()
   cJSON_AddNumberToObject(o, "ref_clip", ref_clip);
   cJSON_AddNumberToObject(o, "erle_db", round(erle_db * 10) / 10);
   cJSON_AddNumberToObject(o, "aec_ms", round(aec_ms * 100) / 100);
+  cJSON_AddBoolToObject(o, "barge_in", bi_on);
+  cJSON_AddNumberToObject(o, "barge_ins", bi_count);
   cJSON_AddStringToObject(o, "talk", settings::assistChat() ? "chat" : "single");
   cJSON_AddStringToObject(o, "press", settings::assistTap() ? "tap" : "hold");
   cJSON_AddStringToObject(o, "client_id", client_id.c_str());
