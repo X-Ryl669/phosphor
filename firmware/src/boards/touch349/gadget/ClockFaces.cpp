@@ -2,6 +2,7 @@
 #include "ClockFaces.h"
 #include "Theme.h"
 #include "ThemeFonts.h"
+#include "BigDigits.h"
 #include "RadioFace.h"
 #include "Radio.h"
 #include "Settings.h"
@@ -71,37 +72,38 @@ void label(const String &s, int x, int y, uint16_t color, bool shadow = false, i
   draw(0, 0, color);
 }
 
+// The Amiga's big time draws its digits from BigDigits.h: sans-serif glyphs rendered at their draw size, blitted
+// 1:1 as horizontal runs, so the curves stay round where the 8 px font glyphs went blocky.
+void bigDigits(const String &s, int x, int y, uint16_t color)
+{
+  int cx = x;
+  for (unsigned i = 0; i < s.length(); i++) {
+    char ch = s[i];
+    const uint8_t *g = big_digits::glyph(ch);
+    int w = big_digits::width(ch);
+    if (g) for (int ty = 0; ty < big_digits::GH; ty++) {
+      const uint8_t *row = g + ty * big_digits::ROW_BYTES;
+      int tx = 0;
+      while (tx < w) {
+        if (!(row[tx >> 3] & (0x80 >> (tx & 7)))) {
+          tx++;
+          continue;
+        }
+        int x0 = tx;
+        do tx++; while (tx < w && (row[tx >> 3] & (0x80 >> (tx & 7))));
+        rect(cx + x0, y + ty, tx - x0, 1, color);
+      }
+    }
+    cx += w + 2;
+  }
+}
+
 void bigTime(const String &s)
 {
-  const Font &font = AMIGA_FONT;
-  int sx = 11, y = 24;
-  // Three passes over the whole mask: shadows must not cover adjacent glyphs.
-  auto draw = [&](int pass) {
-    int x = 20;
-    for (unsigned i = 0; i < s.length(); i++) {
-      char ch = s[i];
-      const uint8_t *rows = font.rows(ch);
-      int gx = ch == ':' ? x - 2 * sx : x;
-      if (rows) for (int r = 0; r < 7; r++) {
-        uint8_t bits = MachineGlyphRow(rows, ch, r);
-        for (int c = 0; c < 8; c++) {
-          if (!(bits & (0x80 >> c))) continue;
-          int xx = gx + c * sx, yy = y + r * 124 / 7;
-          int sy = (r + 1) * 124 / 7 - r * 124 / 7;
-          if (pass == 0) rect(xx + 6, yy + 6, sx, sy, rgb(17, 0, 34));
-          else if (pass == 1) rect(xx - 2, yy - 2, sx + 4, sy + 4, 0);
-          else for (int j = 0; j < sy; j += 2) {
-            int row = (yy + j - y) / 2;
-            rect(xx, yy + j, sx, min(2, sy - j), CHROME[min(row * 36 / 62, 35)]);
-          }
-        }
-      }
-      x += ch == ':' ? 24 : 90;
-    }
-  };
-  draw(0);
-  draw(1);
-  draw(2);
+  // Plain white rounded digits over a dark shadow: the 8 px font glyphs scaled up read as blocks, and the chrome
+  // gradient across them was hard to read at a glance.
+  bigDigits(s, 23, 27, 0);
+  bigDigits(s, 20, 24, WHITE);
 }
 
 void panel(int x0, int y0, int w, int h)
