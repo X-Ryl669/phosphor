@@ -107,7 +107,7 @@ static bool parse(const String &body, Values &v, String &err)
     if (k == "city") v.city = clean(val, 48);
     else if (k == "lat") v.lat = val.toFloat();
     else if (k == "lon") v.lon = val.toFloat();
-    else if (k == "lang") v.lang = val.startsWith("tr") ? Lang::TR : val.startsWith("it") ? Lang::IT : Lang::EN;
+    else if (k == "lang") v.lang = val.startsWith("tr") ? Lang::TR : val.startsWith("it") ? Lang::IT : val.startsWith("fr") ? Lang::FR : Lang::EN;
     else if (k == "h24") v.h24 = val.toInt() != 0;
     else if (k == "unit") v.fahr = val.startsWith("f");
     else if (k == "night") v.night = constrain(val.toInt(), 0, NIGHT_MODES - 1);
@@ -268,7 +268,7 @@ bool apply(const String &body, String &err)
 
 uint32_t version() { return ver; }
 Lang lang() { return cur.lang; }
-const char *langCode(Lang l) { return l == Lang::TR ? "tr" : l == Lang::IT ? "it" : "en"; }
+const char *langCode(Lang l) { return l == Lang::TR ? "tr" : l == Lang::IT ? "it" : l == Lang::FR ? "fr" : "en"; }
 bool h24() { return cur.h24; }
 bool fahrenheit() { return cur.fahr; }
 int nightMode() { return cur.night; }

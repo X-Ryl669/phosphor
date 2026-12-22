@@ -26,6 +26,9 @@ static const char *MONTHS_TR[] = { "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", 
 static const char *WEEKDAYS_IT[] = { "Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato" };
 static const char *MONTHS_IT[] = { "gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno",
                                 "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre" };
+static const char *WEEKDAYS_FR[] = { "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi" };
+static const char *MONTHS_FR[] = { "janvier", "février", "mars", "avril", "mai", "juin",
+                                "juillet", "août", "septembre", "octobre", "novembre", "décembre" };
 
 static int weekday(int y, int m, int d)
 {
@@ -115,9 +118,9 @@ static void drawClockPage(const DateTime &now)
   drawStatus(12);
 
   u8g2->setFont(u8g2_font_helvB24_te);
-  u8g2->drawUTF8(right_x, 86, L(WEEKDAYS_EN, WEEKDAYS_TR, WEEKDAYS_IT)[weekday(now.year, now.month, now.day)]);
+  u8g2->drawUTF8(right_x, 86, L(WEEKDAYS_EN, WEEKDAYS_TR, WEEKDAYS_IT, WEEKDAYS_FR)[weekday(now.year, now.month, now.day)]);
   u8g2->setFont(u8g2_font_helvB18_te);
-  snprintf(text, sizeof(text), "%d %s %d", now.day, L(MONTHS_EN, MONTHS_TR, MONTHS_IT)[now.month - 1], now.year);
+  snprintf(text, sizeof(text), "%d %s %d", now.day, L(MONTHS_EN, MONTHS_TR, MONTHS_IT, MONTHS_FR)[now.month - 1], now.year);
   u8g2->drawUTF8(right_x, 116, text);
 
   int bar_w = W - 2 * MARGIN;
@@ -143,31 +146,31 @@ static void drawInfoPage(const DateTime &now)
   };
 
   snprintf(text, sizeof(text), "%s.local", state.name.c_str());
-  row(L("Name", "Ad", "Nome"), text);
+  row(L("Name", "Ad", "Nome", "Nom"), text);
   if (Net_Connected()) {
     snprintf(text, sizeof(text), "%s  (%d dBm)", Net_Ip().c_str(), Net_Rssi());
   } else {
-    snprintf(text, sizeof(text), "%s", L("not connected", "bağlı değil", "non connesso"));
+    snprintf(text, sizeof(text), "%s", L("not connected", "bağlı değil", "non connesso", "non connecté"));
   }
   row("Wi-Fi", text);
-  row(L("Firmware", "Yazılım", "Firmware"), FW_VERSION);
+  row(L("Firmware", "Yazılım", "Firmware", "Micrologiciel"), FW_VERSION);
   snprintf(text, sizeof(text), "ESP32-S3 rev %d, %lu MHz", ESP.getChipRevision(), (unsigned long)ESP.getCpuFreqMHz());
-  row(L("Chip", "Çip", "Chip"), text);
+  row(L("Chip", "Çip", "Chip", "Puce"), text);
   snprintf(text, sizeof(text), "%04d-%02d-%02d %02d:%02d:%02d", now.year, now.month, now.day, now.hour, now.minute, now.second);
-  row(L("Time", "Saat", "Ora"), text);
+  row(L("Time", "Saat", "Ora", "Heure"), text);
 
   y = 62;
   x = W / 2 + 10;
-  snprintf(text, sizeof(text), L("%u / %u KB free", "%u / %u KB boş", "%u / %u KB liberi"), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getPsramSize() / 1024));
+  snprintf(text, sizeof(text), L("%u / %u KB free", "%u / %u KB boş", "%u / %u KB liberi", "%u / %u KB libres"), (unsigned)(ESP.getFreePsram() / 1024), (unsigned)(ESP.getPsramSize() / 1024));
   row("PSRAM", text);
-  snprintf(text, sizeof(text), L("%u KB free", "%u KB boş", "%u KB liberi"), (unsigned)(ESP.getFreeHeap() / 1024));
+  snprintf(text, sizeof(text), L("%u KB free", "%u KB boş", "%u KB liberi", "%u KB libres"), (unsigned)(ESP.getFreeHeap() / 1024));
   row("Heap", text);
   snprintf(text, sizeof(text), "%.2f V (%%%d)", state.batt_v, state.batt_pct);
-  row(L("Battery", "Pil", "Batteria"), text);
-  snprintf(text, sizeof(text), L("%lu min", "%lu dk", "%lu min"), (unsigned long)(millis() / 60000));
-  row(L("Uptime", "Açık süre", "Acceso da"), text);
+  row(L("Battery", "Pil", "Batteria", "Batterie"), text);
+  snprintf(text, sizeof(text), L("%lu min", "%lu dk", "%lu min", "%lu min"), (unsigned long)(millis() / 60000));
+  row(L("Uptime", "Açık süre", "Acceso da", "Allumée depuis"), text);
 
-  u8g2->drawUTF8(MARGIN, 160, L("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi", "Dokun: sonraki sayfa · PWR: ekran aç/kapa · BOOT: parlaklık, 5 sn: Wi-Fi sıfırla", "Tocca: pagina succ. · PWR: schermo on/off · BOOT: luminosità, 5 s: reset Wi-Fi"));
+  u8g2->drawUTF8(MARGIN, 160, L("Tap: next page · PWR: screen on/off · BOOT: brightness, hold 5 s: reset Wi-Fi", "Dokun: sonraki sayfa · PWR: ekran aç/kapa · BOOT: parlaklık, 5 sn: Wi-Fi sıfırla", "Tocca: pagina succ. · PWR: schermo on/off · BOOT: luminosità, 5 s: reset Wi-Fi", "Touchez : page suiv. · PWR : écran on/off · BOOT : luminosité, 5 s : réinit. Wi-Fi"));
 }
 
 void Touch349Board::render(const DateTime &now)
@@ -264,25 +267,25 @@ void Touch349Board::showSetup(const char *ap_name)
   u8g2->clearBuffer();
   u8g2->setDrawColor(1);
   u8g2->setFont(u8g2_font_helvB18_te);
-  u8g2->drawUTF8(MARGIN, 30, L("Wi-Fi setup", "Wi-Fi kurulumu", "Configura Wi-Fi"));
+  u8g2->drawUTF8(MARGIN, 30, L("Wi-Fi setup", "Wi-Fi kurulumu", "Configura Wi-Fi", "Config. Wi-Fi"));
   u8g2->drawHLine(MARGIN, 40, W - 2 * MARGIN);
 
   u8g2->setFont(u8g2_font_helvR10_te);
   int y = 64;
-  u8g2->drawUTF8(MARGIN, y, L("1. Join this network with your phone, or scan the QR code:", "1. Telefonla bu ağa bağlan, ya da QR kodu okut:", "1. Collegati a questa rete col telefono, o scansiona il QR:"));
+  u8g2->drawUTF8(MARGIN, y, L("1. Join this network with your phone, or scan the QR code:", "1. Telefonla bu ağa bağlan, ya da QR kodu okut:", "1. Collegati a questa rete col telefono, o scansiona il QR:", "1. Reliez votre téléphone à ce réseau, ou scannez le QR :"));
   y += 20;
   u8g2->setFont(u8g2_font_helvB12_te);
   u8g2->drawUTF8(MARGIN + 14, y, ap_name);
   y += 22;
   u8g2->setFont(u8g2_font_helvR10_te);
-  u8g2->drawUTF8(MARGIN, y, L("2. On the page that opens: Configure WiFi, pick your network, enter its password", "2. Açılan sayfada Configure WiFi, ağını seç, şifreni gir", "2. Nella pagina: Configure WiFi, scegli la tua rete, inserisci la password"));
+  u8g2->drawUTF8(MARGIN, y, L("2. On the page that opens: Configure WiFi, pick your network, enter its password", "2. Açılan sayfada Configure WiFi, ağını seç, şifreni gir", "2. Nella pagina: Configure WiFi, scegli la tua rete, inserisci la password", "2. Sur la page qui s’ouvre : Configure WiFi, choisissez votre réseau, saisissez le mot de passe"));
   y += 20;
-  u8g2->drawUTF8(MARGIN, y, L("3. Device name, e.g. desk (then open desk.local/settings)", "3. Cihaz adı, ör. masa (sonra masa.local/settings)", "3. Nome dispositivo, es. casa (poi casa.local/settings)"));
+  u8g2->drawUTF8(MARGIN, y, L("3. Device name, e.g. desk (then open desk.local/settings)", "3. Cihaz adı, ör. masa (sonra masa.local/settings)", "3. Nome dispositivo, es. casa (poi casa.local/settings)", "3. Nom de l’appareil, ex. bureau (puis ouvrez bureau.local/settings)"));
   y += 20;
   u8g2->drawUTF8(MARGIN, y, "4. Save");
 
   u8g2->setFont(u8g2_font_6x13_te);
-  u8g2->drawUTF8(MARGIN, 162, L("If no page opens, go to 192.168.4.1 in a browser", "Sayfa açılmazsa tarayıcıda: 192.168.4.1", "Se la pagina non si apre: 192.168.4.1 nel browser"));
+  u8g2->drawUTF8(MARGIN, 162, L("If no page opens, go to 192.168.4.1 in a browser", "Sayfa açılmazsa tarayıcıda: 192.168.4.1", "Se la pagina non si apre: 192.168.4.1 nel browser", "Si aucune page ne s’ouvre : 192.168.4.1 dans un navigateur"));
 
   qr_box = 116;
   qr_x = W - qr_box - MARGIN;

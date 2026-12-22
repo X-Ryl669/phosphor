@@ -329,7 +329,7 @@ void pacer(const MachineMove &m, float dist)
 // Panel on the right, and the line along the bottom
 // ---------------------------------------------------------------------------------------------------------------------
 
-const char *label() { return moving ? L("MOVE!", "HAREKET!", "MUOVITI!") : L("SITTING", "OTURMA", "SEDUTO"); }
+const char *label() { return moving ? L("MOVE!", "HAREKET!", "MUOVITI!", "BOUGE !") : L("SITTING", "OTURMA", "SEDUTO", "ASSIS"); }
 
 void panel(theme::Id id, const char *corner)
 {
@@ -373,10 +373,10 @@ void panel(theme::Id id, const char *corner)
   int fill = (int)((uint64_t)(total - left_ms) * pw / total) / grid * grid;
   rect(x, 98, pw, 6, trough);
   rect(x, 98, fill, 6, ink);
-  text(L("25 SIT + 5 MOVE", "25 OTUR, 5 YÜRÜ", "25 SEDUTI + 5 IN MOTO"), x, 111, 2, id == theme::VFD ? DIM_INK : Ink{ ink });
+  text(L("25 SIT + 5 MOVE", "25 OTUR, 5 YÜRÜ", "25 SEDUTI + 5 IN MOTO", "25 ASSIS + 5 EN MARCHE"), x, 111, 2, id == theme::VFD ? DIM_INK : Ink{ ink });
   Ink small = id == theme::AMIGA ? Ink{ light } : DIM_INK;
-  text(running ? L("TAP: PAUSE", "DOKUN: DURDUR", "TOCCA: PAUSA") : L("TAP: START", "DOKUN: BAŞLAT", "TOCCA: AVVIA"), x, 133, 1, small);
-  const char *hold = L("HOLD: RESET", "BASILI: SIFIRLA", "TIENI: AZZERA");
+  text(running ? L("TAP: PAUSE", "DOKUN: DURDUR", "TOCCA: PAUSA", "TOUCHE : PAUSE") : L("TAP: START", "DOKUN: BAŞLAT", "TOCCA: AVVIA", "TOUCHE : DÉMARRER"), x, 133, 1, small);
+  const char *hold = L("HOLD: RESET", "BASILI: SIFIRLA", "TIENI: AZZERA", "MAINTENIR : RÉINITIALISER");
   text(hold, x + pw - textWidth(hold, 1), 133, 1, small);
 }
 
@@ -390,10 +390,10 @@ void why(theme::Id id)
   const int y = stripY();
   rect(0, y, vfd::W, vfd::H - y, ground);
   rect(0, y, vfd::W, id == theme::VFD ? 1 : 2, id == theme::VFD ? GHOST : soft);
-  text(moving ? L("WALKING BREAKS LOWERED BLOOD PRESSURE TOO", "YÜRÜYÜŞ MOLALARI TANSİYONU DA DÜŞÜRDÜ", "LE PAUSE A PIEDI ABBASSANO ANCHE LA PRESSIONE")
-              : L("WALKING 5 MIN EVERY 30 MIN CUT BLOOD SUGAR", "30 DK'DA 5 DK YÜRÜYÜŞ KAN ŞEKERİNİ DÜŞÜRDÜ", "5 MIN A PIEDI OGNI 30 ABBASSANO LA GLICEMIA"),
+  text(moving ? L("WALKING BREAKS LOWERED BLOOD PRESSURE TOO", "YÜRÜYÜŞ MOLALARI TANSİYONU DA DÜŞÜRDÜ", "LE PAUSE A PIEDI ABBASSANO ANCHE LA PRESSIONE", "LES PAUSES À PIED ABAISSENT AUSSI LA TENSION")
+              : L("WALKING 5 MIN EVERY 30 MIN CUT BLOOD SUGAR", "30 DK'DA 5 DK YÜRÜYÜŞ KAN ŞEKERİNİ DÜŞÜRDÜ", "5 MIN A PIEDI OGNI 30 ABBASSANO LA GLICEMIA", "5 MIN DE MARCHE TOUTES LES 30 MIN ABAISSENT LA GLYCÉMIE"),
        10, y + 6, 2, Ink{ ink });
-  const char *study = "COLUMBIA 2023", *people = L("11 ADULTS", "11 YETİŞKİN", "11 ADULTI");
+  const char *study = "COLUMBIA 2023", *people = L("11 ADULTS", "11 YETİŞKİN", "11 ADULTI", "11 ADULTES");
   text(study, 631 - textWidth(study, 1), y + 4, 1, Ink{ soft });
   text(people, 631 - textWidth(people, 1), y + 14, 1, Ink{ soft });
 }

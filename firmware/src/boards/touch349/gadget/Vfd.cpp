@@ -89,7 +89,7 @@ struct Resolved {
   uint8_t bot;  // accent dots one row below
 };
 
-// Maps a code point onto a glyph of the font: upper case, Turkish and Italian accents kept, other accents dropped.
+// Maps a code point onto a glyph of the font: upper case, Turkish, Italian and French accents kept, other accents dropped.
 static Resolved resolve(uint32_t cp)
 {
   if (cp >= 'a' && cp <= 'z') {
@@ -110,6 +110,13 @@ static Resolved resolve(uint32_t cp)
     case 0xCC: case 0xEC: return { 'I', 0x08, 0 };    // Ì ì
     case 0xD2: case 0xF2: return { 'O', 0x08, 0 };    // Ò ò
     case 0xD9: case 0xF9: return { 'U', 0x08, 0 };    // Ù ù
+    // French: the circumflex is two dots above, as the Turkish umlaut; the quotes as straight ones.
+    case 0xC2: case 0xE2: return { 'A', 0x0A, 0 };    // Â â
+    case 0xCA: case 0xEA: return { 'E', 0x0A, 0 };    // Ê ê
+    case 0xCE: case 0xEE: return { 'I', 0x0A, 0 };    // Î î
+    case 0xD4: case 0xF4: return { 'O', 0x0A, 0 };    // Ô ô
+    case 0xDB: case 0xFB: return { 'U', 0x0A, 0 };    // Û û
+    case 0xAB: case 0xBB: return { '"', 0, 0 };       // « »
     case 0x2018: case 0x2019: case 0x60: case 0xB4: return { '\'', 0, 0 };
     case 0x201C: case 0x201D: return { '"', 0, 0 };
     case 0x2013: case 0x2014: return { '-', 0, 0 };

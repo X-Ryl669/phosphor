@@ -46,27 +46,27 @@ static Preferences prefs;
 // The swipe ring, in order. The key is what "hide=" in the settings file and the web page use.
 struct PageInfo {
   Mode mode;
-  const char *key, *en, *tr, *it;
+  const char *key, *en, *tr, *it, *fr;
   bool can_hide;
 };
 static const PageInfo PAGES[] = {
-  { Mode::Clock, "clock", "CLOCK", "SAAT", "OROLOGIO", false },
-  { Mode::Radio, "radio", "RADIO", "RADYO", "RADIO", true },
-  { Mode::Assistant, "assistant", "ASSISTANT", "ASİSTAN", "ASSISTENTE", true },
-  { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", "METEO", true },
-  { Mode::Timer, "timer", "TIMER", "SAYAÇ", "TIMER", true },
-  { Mode::Study, "study", "FOCUS", "ODAK", "FOCUS", true },
-  { Mode::Move, "move", "MOVE", "HAREKET", "MOVIMENTO", true },
-  { Mode::Hourglass, "hourglass", "HOURGLASS", "KUM SAATİ", "CLESSIDRA", true },
-  { Mode::Aquarium, "aquarium", "FISH TANK", "AKVARYUM", "ACQUARIO", true },
-  { Mode::Snow, "snow", "SNOW", "KAR", "NEVE", true },
-  { Mode::Fire, "fire", "FIREPLACE", "ŞÖMİNE", "CAMINO", true },
-  { Mode::Sea, "sea", "LIGHTHOUSE", "FENER", "FARO", true },
-  { Mode::Wave, "wave", "SHIP", "GEMİ", "NAVE", true },
-  { Mode::Lava, "lava", "LAVA LAMP", "LAV LAMBASI", "LAMPADA LAVA", true },
-  { Mode::Tools, "tools", "TOOLS", "ARAÇLAR", "STRUMENTI", true },
-  { Mode::Play, "play", "PLAY", "OYUN", "GIOCHI", true },
-  { Mode::Settings, "settings", "SETTINGS", "AYARLAR", "IMPOSTAZIONI", false },
+  { Mode::Clock, "clock", "CLOCK", "SAAT", "OROLOGIO", "HORLOGE", false },
+  { Mode::Radio, "radio", "RADIO", "RADYO", "RADIO", "RADIO", true },
+  { Mode::Assistant, "assistant", "ASSISTANT", "ASİSTAN", "ASSISTENTE", "ASSISTANT", true },
+  { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", "METEO", "MÉTÉO", true },
+  { Mode::Timer, "timer", "TIMER", "SAYAÇ", "TIMER", "MINUTEUR", true },
+  { Mode::Study, "study", "FOCUS", "ODAK", "FOCUS", "FOCUS", true },
+  { Mode::Move, "move", "MOVE", "HAREKET", "MOVIMENTO", "MOUVEMENT", true },
+  { Mode::Hourglass, "hourglass", "HOURGLASS", "KUM SAATİ", "CLESSIDRA", "SABLIER", true },
+  { Mode::Aquarium, "aquarium", "FISH TANK", "AKVARYUM", "ACQUARIO", "BASSIN", true },
+  { Mode::Snow, "snow", "SNOW", "KAR", "NEVE", "NEIGE", true },
+  { Mode::Fire, "fire", "FIREPLACE", "ŞÖMİNE", "CAMINO", "CHEMINÉE", true },
+  { Mode::Sea, "sea", "LIGHTHOUSE", "FENER", "FARO", "PHARE", true },
+  { Mode::Wave, "wave", "SHIP", "GEMİ", "NAVE", "NAVIRE", true },
+  { Mode::Lava, "lava", "LAVA LAMP", "LAV LAMBASI", "LAMPADA LAVA", "LAMPE LAVA", true },
+  { Mode::Tools, "tools", "TOOLS", "ARAÇLAR", "STRUMENTI", "OUTILS", true },
+  { Mode::Play, "play", "PLAY", "OYUN", "GIOCHI", "JEUX", true },
+  { Mode::Settings, "settings", "SETTINGS", "AYARLAR", "IMPOSTAZIONI", "PARAMÈTRES", false },
 };
 static constexpr int PAGE_COUNT = sizeof(PAGES) / sizeof(PAGES[0]);
 
@@ -82,26 +82,30 @@ static bool pageListed(const PageInfo &p) { return (p.mode != Mode::Play && p.mo
 static const char *const WEEKDAYS_TR[] = { "PAZ", "PZT", "SAL", "ÇAR", "PER", "CUM", "CMT" };
 static const char *const WEEKDAYS_EN[] = { "SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT" };
 static const char *const WEEKDAYS_IT[] = { "DOM", "LUN", "MAR", "MER", "GIO", "VEN", "SAB" };
+static const char *const WEEKDAYS_LONG_FR[] = { "Dimanche", "Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi" };
 static const char *const MONTHS_TR[] = { "OCAK", "ŞUBAT", "MART", "NİSAN", "MAYIS", "HAZİRAN",
                                       "TEMMUZ", "AĞUSTOS", "EYLÜL", "EKİM", "KASIM", "ARALIK" };
 static const char *const MONTHS_EN[] = { "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC" };
 static const char *const MONTHS_IT[] = { "GEN", "FEB", "MAR", "APR", "MAG", "GIU", "LUG", "AGO", "SET", "OTT", "NOV", "DIC" };
+static const char *const WEEKDAYS_FR[] = { "DIM", "LUN", "MAR", "MER", "JEU", "VEN", "SAM" };
+static const char *const MONTHS_FR[] = { "JAN", "FÉV", "MAR", "AVR", "MAI", "JUI", "JUL", "AOÛ", "SEP", "OCT", "NOV", "DÉC" };
 static const char *const WEEKDAYS_LONG_TR[] = { "Pazar", "Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi" };
 static const char *const WEEKDAYS_LONG_EN[] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 static const char *const WEEKDAYS_LONG_IT[] = { "Domenica", "Lunedì", "Martedì", "Mercoledì", "Giovedì", "Venerdì", "Sabato" };
 static const char *weekdayName(int d, bool long_name = false)
 {
   d = constrain(d, 0, 6);
-  if (long_name) return L(WEEKDAYS_LONG_EN, WEEKDAYS_LONG_TR, WEEKDAYS_LONG_IT)[d];
-  return L(WEEKDAYS_EN, WEEKDAYS_TR, WEEKDAYS_IT)[d];
+  if (long_name) return L(WEEKDAYS_LONG_EN, WEEKDAYS_LONG_TR, WEEKDAYS_LONG_IT, WEEKDAYS_LONG_FR)[d];
+  return L(WEEKDAYS_EN, WEEKDAYS_TR, WEEKDAYS_IT, WEEKDAYS_FR)[d];
 }
-static const char *monthName(int m) { return L(MONTHS_EN, MONTHS_TR, MONTHS_IT)[constrain(m, 1, 12) - 1]; }
+static const char *monthName(int m) { return L(MONTHS_EN, MONTHS_TR, MONTHS_IT, MONTHS_FR)[constrain(m, 1, 12) - 1]; }
 // For the long date of the machine themes, whose fonts have lower case ("Saturday 21 Nov").
 static const char *const MONTHS_TITLE_TR[] = { "Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran",
                                              "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık" };
 static const char *const MONTHS_TITLE_EN[] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
 static const char *const MONTHS_TITLE_IT[] = { "Gen", "Feb", "Mar", "Apr", "Mag", "Giu", "Lug", "Ago", "Set", "Ott", "Nov", "Dic" };
-static const char *monthTitle(int m) { return L(MONTHS_TITLE_EN, MONTHS_TITLE_TR, MONTHS_TITLE_IT)[constrain(m, 1, 12) - 1]; }
+static const char *const MONTHS_TITLE_FR[] = { "Jan", "Fév", "Mar", "Avr", "Mai", "Juin", "Juil", "Août", "Sep", "Oct", "Nov", "Déc" };
+static const char *monthTitle(int m) { return L(MONTHS_TITLE_EN, MONTHS_TITLE_TR, MONTHS_TITLE_IT, MONTHS_TITLE_FR)[constrain(m, 1, 12) - 1]; }
 
 // Alarm: rings every day, Monday to Friday, on the days picked on the settings page, or once and is then off
 enum class Repeat : uint8_t { Daily, Weekdays, Days, Once };
@@ -132,9 +136,9 @@ static uint32_t volume_shown_ms = 0;
 // One-line banner over the bottom of the page: first-visit hints and notices. Cleared when the page changes.
 static String banner;
 static uint32_t banner_until_ms = 0;
-static void showBanner(const char *en, const char *tr, const char *it, uint32_t ms)
+static void showBanner(const char *en, const char *tr, const char *it, const char *fr, uint32_t ms)
 {
-  banner = L(en, tr, it);
+  banner = L(en, tr, it, fr);
   banner_until_ms = millis() + ms;
   state.dirty = true;
 }
@@ -144,26 +148,26 @@ static bool bannerOn() { return banner_until_ms && (int32_t)(banner_until_ms - m
 // bits (bit = Mode value) are kept in NVS ("hints2"); POST /cmd name=hints arg=reset brings them all back.
 struct Hint {
   Mode mode;
-  const char *en, *tr, *it;  // same wording as the Settings > Help pages
+  const char *en, *tr, *it, *fr;  // same wording as the Settings > Help pages
 };
 static const Hint HINTS[] = {
-  { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI", "TOCCA LA CAMPANA: OGNI GIORNO, UNA VOLTA, OFF" },
-  { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR", "TOCCA: SUONA / FERMA" },
-  { Mode::Assistant, "HOLD TO TALK", "KONUŞMAK İÇİN BASILI TUT", "TIENI PREMUTO PER PARLARE" },
-  { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA", "SCORRI SX/DX: ALTRA PAGINA" },
-  { Mode::Timer, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA" },
-  { Mode::Study, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA" },
-  { Mode::Move, "TAP: 25 MIN SIT, 5 MIN MOVE", "DOKUN: 25 DK OTUR, 5 DK YÜRÜ", "TOCCA: 25 MIN SEDUTI, 5 IN MOTO" },
-  { Mode::Hourglass, "HOURGLASS: TILT TO POUR", "KUM SAATİ: EĞ, KUM AKSIN", "CLESSIDRA: INCLINALA" },
-  { Mode::Aquarium, "FISH TANK: TAP TO FEED", "AKVARYUM: DOKUN, YEM AT", "ACQUARIO: TOCCA PER NUTRIRE" },
-  { Mode::Snow, "SNOW: TAP OR SHAKE TO STIR", "KAR: DOKUN YA DA SALLA", "NEVE: TOCCA O SCUOTI" },
-  { Mode::Fire, "FIREPLACE: TAP, CAT WAKES", "ŞÖMİNE: DOKUN, KEDİ UYANSIN", "CAMINO: TOCCA, SVEGLI IL GATTO" },
-  { Mode::Sea, "LIGHTHOUSE: TAP, BIG WAVE", "FENER: DOKUN, BÜYÜK DALGA", "FARO: TOCCA, ONDA GRANDE" },
-  { Mode::Wave, "SHIP: TAP THE WATER", "GEMİ: SUYA DOKUN", "NAVE: TOCCA L'ACQUA" },
-  { Mode::Lava, "LAVA LAMP: TAP, NEW COLORS", "LAV LAMBASI: DOKUN, YENİ RENK", "LAMPADA LAVA: TOCCA, NUOVI COLORI" },
-  { Mode::Tools, "TOOLS: TAP A TILE TO OPEN IT", "ARAÇLAR: DOKUN, AÇILSIN", "STRUMENTI: TOCCA UN RIQUADRO" },
-  { Mode::Play, "PLAY: TAP A TILE TO OPEN IT", "OYUN: DOKUN, AÇILSIN", "GIOCHI: TOCCA UN RIQUADRO" },
-  { Mode::Settings, "SWIPE UP/DOWN: PICK AN ITEM", "YUKARI/AŞAĞI KAYDIR: SEÇ", "SCORRI SU/GIÙ: SCEGLI LA VOCE" },
+  { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI", "TOCCA LA CAMPANA: OGNI GIORNO, UNA VOLTA, OFF", "TOUCHEZ LA CLOCHE : CHAQUE JOUR, UNE FOIS, OFF" },
+  { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR", "TOCCA: SUONA / FERMA", "TOUCHEZ : LIRE / STOP" },
+  { Mode::Assistant, "HOLD TO TALK", "KONUŞMAK İÇİN BASILI TUT", "TIENI PREMUTO PER PARLARE", "MAINTENEZ POUR PARLER" },
+  { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA", "SCORRI SX/DX: ALTRA PAGINA", "GLISSEZ G/D : PAGE SUIVANTE" },
+  { Mode::Timer, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA", "TOUCHEZ : DÉMARRER / PAUSE" },
+  { Mode::Study, "TAP: START / PAUSE", "DOKUN: BAŞLAT / DURAKLAT", "TOCCA: AVVIA / PAUSA", "TOUCHEZ : DÉMARRER / PAUSE" },
+  { Mode::Move, "TAP: 25 MIN SIT, 5 MIN MOVE", "DOKUN: 25 DK OTUR, 5 DK YÜRÜ", "TOCCA: 25 MIN SEDUTI, 5 IN MOTO", "TOUCHEZ : 25 MIN ASSIS, 5 EN MARCHE" },
+  { Mode::Hourglass, "HOURGLASS: TILT TO POUR", "KUM SAATİ: EĞ, KUM AKSIN", "CLESSIDRA: INCLINALA", "SABLIER : PENCEZ POUR COULER" },
+  { Mode::Aquarium, "FISH TANK: TAP TO FEED", "AKVARYUM: DOKUN, YEM AT", "ACQUARIO: TOCCA PER NUTRIRE", "BASSIN : TOUCHEZ POUR NUTRIR" },
+  { Mode::Snow, "SNOW: TAP OR SHAKE TO STIR", "KAR: DOKUN YA DA SALLA", "NEVE: TOCCA O SCUOTI", "NEIGE : TOUCHEZ OU SECOUZ" },
+  { Mode::Fire, "FIREPLACE: TAP, CAT WAKES", "ŞÖMİNE: DOKUN, KEDİ UYANSIN", "CAMINO: TOCCA, SVEGLI IL GATTO", "CHEMINÉE : TOUCHEZ, LE CHAT S’ÉVEILLE" },
+  { Mode::Sea, "LIGHTHOUSE: TAP, BIG WAVE", "FENER: DOKUN, BÜYÜK DALGA", "FARO: TOCCA, ONDA GRANDE", "PHARE : TOUCHEZ, GRANDE VAGUE" },
+  { Mode::Wave, "SHIP: TAP THE WATER", "GEMİ: SUYA DOKUN", "NAVE: TOCCA L'ACQUA", "NAVIRE : TOUCHEZ L’EAU" },
+  { Mode::Lava, "LAVA LAMP: TAP, NEW COLORS", "LAV LAMBASI: DOKUN, YENİ RENK", "LAMPADA LAVA: TOCCA, NUOVI COLORI", "LAMPE LAVA : TOUCHEZ, NOUVELLES COULEURS" },
+  { Mode::Tools, "TOOLS: TAP A TILE TO OPEN IT", "ARAÇLAR: DOKUN, AÇILSIN", "STRUMENTI: TOCCA UN RIQUADRO", "OUTILS : TOUCHEZ UNE VIGNETTE" },
+  { Mode::Play, "PLAY: TAP A TILE TO OPEN IT", "OYUN: DOKUN, AÇILSIN", "GIOCHI: TOCCA UN RIQUADRO", "JEUX : TOUCHEZ UNE VIGNETTE" },
+  { Mode::Settings, "SWIPE UP/DOWN: PICK AN ITEM", "YUKARI/AŞAĞI KAYDIR: SEÇ", "SCORRI SU/GIÙ: SCEGLI LA VOCE", "GLISSEZ HAUTE/BASSE : CHOISISSEZ UN RÉGLAGE" },
 };
 static uint32_t hints_seen = 0;
 #define HINT_MS 3000
@@ -425,16 +429,16 @@ static void drawSecondDot(int second)
 // What stands by the bell (up to 9 letters): how often the alarm rings, or just ALARM while it is off.
 static String alarmLabel()
 {
-  if (snoozed) return L("SNOOZE", "ERTELEME", "POSTICIPA");
+  if (snoozed) return L("SNOOZE", "ERTELEME", "POSTICIPA", "RAPPEL");
   if (!alarm_on) return "ALARM";
   switch (alarm_repeat) {
-    case Repeat::Weekdays: return L("WEEKDAYS", "HAFTA İÇİ", "FERIALI");
+    case Repeat::Weekdays: return L("WEEKDAYS", "HAFTA İÇİ", "FERIALI", "SEMAINE");
     case Repeat::Days: {
       int n = __builtin_popcount(settings::alarmDays());
-      return String(n) + (n == 1 ? L(" DAY", " GÜN", " GIORNO") : L(" DAYS", " GÜN", " GIORNI"));
+      return String(n) + (n == 1 ? L(" DAY", " GÜN", " GIORNO", " JOUR") : L(" DAYS", " GÜN", " GIORNI", " JOURS"));
     }
-    case Repeat::Once: return L("ONE TIME", "TEK SEFER", "UNA VOLTA");
-    default: return L("EVERY DAY", "HER GÜN", "OGNI GIORNO");
+    case Repeat::Once: return L("ONE TIME", "TEK SEFER", "UNA VOLTA", "UNE FOIS");
+    default: return L("EVERY DAY", "HER GÜN", "OGNI GIORNO", "TOUS LES JOURS");
   }
 }
 
@@ -454,7 +458,7 @@ static void drawClock(const DateTime &now)
     String date = String(now.day) + " " + monthName(now.month);
     ClockFace face = { hhmm(now), String(weekdayName(wd)) + " " + date,
                        String(weekdayName(wd, true)) + " " + String(now.day) + " " + monthTitle(now.month),
-                       ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!")) : alarmTime(), alarm_lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
+                       ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : alarmTime(), alarm_lit, ringing, now.second % 2 == 0, state.batt_pct, state.charging,
                        String(weekdayName(wd, true)), String(weekdayName(wd)), date,
                        settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
                        alarmTime(), alarm_set, now.second,
@@ -486,9 +490,9 @@ static void drawClock(const DateTime &now)
   if (*UpdateCheck_Newer()) {  // a newer release exists (Settings > About has the details)
     static const char *const ARROW[] = { "..#..", ".###.", "#.#.#", "..#..", "..#.." };
     sprite(ARROW, 5, 412, 88, 2, HOT);
-    text(L("NEW", "YENİ", "NUOVO"), 428, 88, 2, DIM_INK);
+    text(L("NEW", "YENİ", "NUOVO", "NOUVEAU"), 428, 88, 2, DIM_INK);
   }
-  String by_bell = ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!")) : alarmLabel();
+  String by_bell = ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : alarmLabel();
   text(by_bell.c_str(), 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
   seg(alarmTime().c_str(), 492, 120, 24, 40, 5, 5, alarm_set ? HOT_INK : Ink{ DIM });
   drawBatteryBadge(now);
@@ -497,7 +501,7 @@ static void drawClock(const DateTime &now)
 static void drawVolumeBar(int x, int y)
 {
   int v = Radio_Volume();
-  int end = text(L("VOL", "SES", "VOL"), x, y, 2, LIT_INK) + 10;
+  int end = text(L("VOL", "SES", "VOL", "VOL"), x, y, 2, LIT_INK) + 10;
   for (int i = 0; i < 20; i++) {
     bool on = v >= (i + 1) * 5;
     if (on) rect(end + i * 12 - 1, y - 1, 10, 16, HALO);
@@ -525,14 +529,14 @@ static void drawRadio(const DateTime &now)
     f.playing = rs == RadioState::Playing; f.failed = rs == RadioState::Failed;
     f.station_index = st; f.station_count = settings::stationCount();
     f.show_volume = volume_shown_ms && millis() - volume_shown_ms < VOLUME_SHOW_MS;
-    f.volume = Radio_Volume(); f.volume_label = L("VOL", "SES", "VOL");
+    f.volume = Radio_Volume(); f.volume_label = L("VOL", "SES", "VOL", "VOL");
     f.group = s.group; f.groups = settings::groupCount();
     for (int i = 0; i < f.groups; i++) { f.genres[i] = settings::group(i).key; f.genres[i].toUpperCase(); }
     switch (rs) {
-      case RadioState::Off: f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL", "FERMA · TOCCA: SUONA"); break;  // 20 machine cells fit beside the companion
-      case RadioState::Connecting: f.line = String(L("CONNECTING", "BAĞLANIYOR", "CONNESSIONE")) + String("...").substring(0, (millis() / 400) % 4); break;
-      case RadioState::Failed: f.line = L("NO SIGNAL: TAP AGAIN", "BAĞLANAMADI · DOKUN", "NO SEGNALE · RIPROVA"); break;
-      case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = L("LIVE", "CANLI YAYIN", "IN DIRETTA"); break;
+      case RadioState::Off: f.line = L("STOPPED: TAP TO PLAY", "DURDU · DOKUN: ÇAL", "FERMA · TOCCA: SUONA", "STOP · TOUCHEZ: MUSIQUE"); break;  // 20 machine cells fit beside the companion
+      case RadioState::Connecting: f.line = String(L("CONNECTING", "BAĞLANIYOR", "CONNESSIONE", "CONNEXION")) + String("...").substring(0, (millis() / 400) % 4); break;
+      case RadioState::Failed: f.line = L("NO SIGNAL: TAP AGAIN", "BAĞLANAMADI · DOKUN", "NO SEGNALE · RIPROVA", "SIGNAL PERDU · RÉESSAI"); break;
+      case RadioState::Playing: f.line = Radio_Title(); if (!f.line.length()) f.line = L("LIVE", "CANLI YAYIN", "IN DIRETTA", "EN DIRECT"); break;
     }
     radio_world = true;
     RadioFaces_Draw(f);
@@ -557,15 +561,15 @@ static void drawRadio(const DateTime &now)
     String line;
     Ink ink = DIM_INK;
     switch (rs) {
-      case RadioState::Off: line = L("STOPPED · TAP TO PLAY", "DURDU · ÇALMAK İÇİN DOKUN", "FERMA · TOCCA PER SUONARE"); break;
-      case RadioState::Connecting: line = String(L("CONNECTING", "BAĞLANIYOR", "CONNESSIONE")) + String("...").substring(0, (millis() / 400) % 4); break;
+      case RadioState::Off: line = L("STOPPED · TAP TO PLAY", "DURDU · ÇALMAK İÇİN DOKUN", "FERMA · TOCCA PER SUONARE", "ARRÊTÉ · TOUCHEZ POUR ÉCOUTER"); break;
+      case RadioState::Connecting: line = String(L("CONNECTING", "BAĞLANIYOR", "CONNESSIONE", "CONNEXION")) + String("...").substring(0, (millis() / 400) % 4); break;
       case RadioState::Failed:
-        line = L("NO SIGNAL · TAP TO RETRY", "BAĞLANAMADI · TEKRAR DOKUN", "NO SEGNALE · RIPROVA");
+        line = L("NO SIGNAL · TAP TO RETRY", "BAĞLANAMADI · TEKRAR DOKUN", "NO SEGNALE · RIPROVA", "PAS DE SIGNAL · TOUCHEZ POUR REESSAYER");
         ink = HOT_INK;
         break;
       case RadioState::Playing:
         line = Radio_Title();
-        if (!line.length()) line = L("LIVE", "CANLI YAYIN", "IN DIRETTA");
+        if (!line.length()) line = L("LIVE", "CANLI YAYIN", "IN DIRETTA", "EN DIRECT");
         break;
     }
     int w = textWidth(line.c_str(), 2), box = right + 12 - 16;
@@ -891,7 +895,7 @@ static void drawWeather()
   if (theme::current() != theme::VFD) {
     WeatherFace f;
     f.weather = w; f.day = sky_force >= 0 ? !sky_night : w.day; f.sky = sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown;
-    f.condition = f.sky != Sky::Unknown ? Weather_SkyName(f.sky) : L("WAIT", "BEKLE", "ATTESA");
+    f.condition = f.sky != Sky::Unknown ? Weather_SkyName(f.sky) : L("WAIT", "BEKLE", "ATTESA", "ATTENTE");
     for (int i = 0; i < 3; i++) f.days[i] = weekdayName(w.next[i].weekday);
     WeatherFaces_Draw(f);
     return;
@@ -913,19 +917,19 @@ static void drawWeather()
 
   Sky s = sky_force >= 0 ? (Sky)sky_force : w.valid ? w.sky : Sky::Unknown;
   bool day = sky_force >= 0 ? !sky_night : w.day;
-  const char *cond = s != Sky::Unknown ? Weather_SkyName(s) : L("WAIT", "BEKLE", "ATTESA");
+  const char *cond = s != Sky::Unknown ? Weather_SkyName(s) : L("WAIT", "BEKLE", "ATTESA", "ATTENTE");
   String hum = settings::lang() == settings::Lang::TR ? "%" + String(w.humidity) : String(w.humidity) + "%";
   if (glyphCount(cond) <= 6) {
     // short sky name in big letters, humidity and wind beside it
     text(cond, 20, 132, 3, 2, LIT_INK);
     if (w.valid) {
-      text((String(L("HUM ", "NEM ", "UMID. ")) + hum).c_str(), 140, 126, 2, DIM_INK);
-      text((String(L("WIND ", "RÜZGAR ", "VENTO ")) + String(w.wind)).c_str(), 140, 150, 2, DIM_INK);
+      text((String(L("HUM ", "NEM ", "UMID. ", "HR ")) + hum).c_str(), 140, 126, 2, DIM_INK);
+      text((String(L("WIND ", "RÜZGAR ", "VENTO ", "VENT ")) + String(w.wind)).c_str(), 140, 150, 2, DIM_INK);
     }
   } else {
     // long name ("PARTLY CLOUDY") takes the line; humidity and wind go under it
     text(cond, 20, 126, 2, LIT_INK);
-    if (w.valid) text((hum + "  " + String(w.wind) + (settings::fahrenheit() ? " MPH" : L(" KM/H", " KM/SA", " KM/H"))).c_str(), 20, 150, 2, DIM_INK);
+    if (w.valid) text((hum + "  " + String(w.wind) + (settings::fahrenheit() ? " MPH" : L(" KM/H", " KM/SA", " KM/H", " KM/H"))).c_str(), 20, 150, 2, DIM_INK);
   }
 
   drawSky(s, day);
@@ -944,6 +948,7 @@ static const int8_t COUNT_STEPS[] = { -1, 1, 5, 10 };
 static const char *const COUNT_LABELS_TR[] = { "-1 DK", "+1 DK", "+5 DK", "+10 DK", "SIFIR" };
 static const char *const COUNT_LABELS_EN[] = { "-1 MIN", "+1 MIN", "+5 MIN", "+10 MIN", "RESET" };
 static const char *const COUNT_LABELS_IT[] = { "-1 MIN", "+1 MIN", "+5 MIN", "+10 MIN", "AZZERA" };
+static const char *const COUNT_LABELS_FR[] = { "-1 MIN", "+1 MIN", "+5 MIN", "+10 MIN", "REMISE À ZÉRO" };
 
 static void drawTimer()
 {
@@ -958,34 +963,34 @@ static void drawTimer()
   if (theme::current() != theme::VFD) {
     TimerFace f;
     f.digits = digits;
-    f.title = L("TIMER", "SAYAÇ", "TIMER");
+    f.title = L("TIMER", "SAYAÇ", "TIMER", "MINUTEUR");
     f.launch_ms = done ? millis() - egg_done_ms : 0;
-    f.setting = String(L("SET ", "AYAR ", "DA ")) + mss(egg_set_s);
+    f.setting = String(L("SET ", "AYAR ", "DA ", "RÉGLÉ ")) + mss(egg_set_s);
     f.running = running; f.paused = phase == Phase::Paused; f.done = done;
     f.visible = show && (!done || blinkOn(300));
-    f.state = running ? L("RUNNING", "SAYIYOR", "ATTIVO") : f.paused ? L("PAUSED", "DURDU", "IN PAUSA") :
-              done ? L("TIME'S UP!", "SÜRE DOLDU!", "FINITO!") : egg_set_s ? L("TAP: START", "DOKUN: BAŞLA", "TOCCA: VIA") : L("PICK A TIME", "SÜRE SEÇ", "IMPOSTA");
+    f.state = running ? L("RUNNING", "SAYIYOR", "ATTIVO", "EN MARCHE") : f.paused ? L("PAUSED", "DURDU", "IN PAUSA", "EN PAUSE") :
+              done ? L("TIME'S UP!", "SÜRE DOLDU!", "FINITO!", "FINI !") : egg_set_s ? L("TAP: START", "DOKUN: BAŞLA", "TOCCA: VIA", "TOUCHEZ : DÉMARRER") : L("PICK A TIME", "SÜRE SEÇ", "IMPOSTA", "CHOISISSEZ UNE DURÉE");
     int32_t total = max<int32_t>(1, egg_set_s * 1000);
     f.progress = phase == Phase::Idle ? 0 : done ? 604 : constrain((int)(604 * (1 - (float)eggLeftMs()/total)),0,604);
-    for (int i=0;i<5;i++) f.buttons[i] = L(COUNT_LABELS_EN, COUNT_LABELS_TR, COUNT_LABELS_IT)[i];
+    for (int i=0;i<5;i++) f.buttons[i] = L(COUNT_LABELS_EN, COUNT_LABELS_TR, COUNT_LABELS_IT, COUNT_LABELS_FR)[i];
     if (TimerFaces_Draw(f)) return;
   }
   clear();
   seg(digits.c_str(), 20, 12, 70, 100, 12, 12, big);
   Rocket_Draw(done, done ? millis() - egg_done_ms : 0);
 
-  text(L("TIMER", "SAYAÇ", "TIMER"), 470, 16, 3, 2, LIT_INK);
-  text((String(L("SET ", "AYAR ", "DA ")) + mss(egg_set_s)).c_str(), 470, 50, 2, DIM_INK);
-  const char *l1 = egg_set_s ? L("TAP: START", "DOKUN: BAŞLA", "TOCCA: VIA") : L("PICK A TIME", "SÜRE SEÇ", "IMPOSTA");
+  text(L("TIMER", "SAYAÇ", "TIMER", "MINUTEUR"), 470, 16, 3, 2, LIT_INK);
+  text((String(L("SET ", "AYAR ", "DA ", "RÉGLÉ ")) + mss(egg_set_s)).c_str(), 470, 50, 2, DIM_INK);
+  const char *l1 = egg_set_s ? L("TAP: START", "DOKUN: BAŞLA", "TOCCA: VIA", "TOUCHEZ : DÉMARRER") : L("PICK A TIME", "SÜRE SEÇ", "IMPOSTA", "CHOISISSEZ UNE DURÉE");
   Ink ink = GHOST_INK;
   if (running) {
-    l1 = L("RUNNING", "SAYIYOR", "ATTIVO");
+    l1 = L("RUNNING", "SAYIYOR", "ATTIVO", "EN MARCHE");
     ink = LIT_INK;
   } else if (phase == Phase::Paused) {
-    l1 = L("PAUSED", "DURDU", "IN PAUSA");
+    l1 = L("PAUSED", "DURDU", "IN PAUSA", "EN PAUSE");
     ink = DIM_INK;
   } else if (done) {
-    l1 = L("TIME'S UP!", "SÜRE DOLDU!", "FINITO!");
+    l1 = L("TIME'S UP!", "SÜRE DOLDU!", "FINITO!", "FINI !");
     ink = HOT_INK;
   }
   text(l1, 470, 84, 2, ink);
@@ -1001,7 +1006,7 @@ static void drawTimer()
 
   for (int i = 0; i < 5; i++) {
     int x = 16 + i * 122;
-    const char *n = L(COUNT_LABELS_EN, COUNT_LABELS_TR, COUNT_LABELS_IT)[i];
+    const char *n = L(COUNT_LABELS_EN, COUNT_LABELS_TR, COUNT_LABELS_IT, COUNT_LABELS_FR)[i];
     frame(x, 136, 116, 28, i == 4 ? GHOST : DIM);
     text(n, x + 58 - textWidth(n, 2) / 2, 143, 2, i == 4 ? DIM_INK : LIT_INK);
   }
@@ -1098,7 +1103,7 @@ static void hintTick()
         if (h.mode != state.mode) continue;
         hints_seen |= bit;
         prefs.putUInt("hints2", hints_seen);
-        showBanner(h.en, h.tr, h.it, HINT_MS);
+        showBanner(h.en, h.tr, h.it, h.fr, HINT_MS);
       }
     }
     state.dirty = true;
@@ -1153,7 +1158,7 @@ static void dimTick(const DateTime &now)
   if (night == night_in && save == saving) return;
   bool begins = (night && !night_in) || (save && !saving);
   if (save && !saving && settings::saver() == settings::Saver::Low && !ringing)
-    showBanner("LOW BATTERY: SAVER IS ON", "PİL AZ: TASARRUF AÇILDI", "BATTERIA BASSA: RISPARMIO ATTIVO", SAVER_BANNER_MS);
+    showBanner("LOW BATTERY: SAVER IS ON", "PİL AZ: TASARRUF AÇILDI", "BATTERIA BASSA: RISPARMIO ATTIVO", "BATTERIE BASSE : ÉCONOMIE EN MARCHE", SAVER_BANNER_MS);
   night_in = night;
   saving = save;
   if (begins || board().dimLevel() >= 0) applyDim();  // not dim any more: a hand change, which stays
@@ -1321,7 +1326,7 @@ void Gadget_Render(const DateTime &now)
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
   if (ringing && state.mode == Mode::Clock) {
     if ((millis() - ring_start_ms) % RING_HINT_EVERY_MS < RING_HINT_MS)
-      ClockFaces_Banner(L("TAP: 10 MORE MINUTES  HOLD: OFF", "DOKUN: +10 DK  BASILI TUT: KAPAT", "TOCCA: +10 MINUTI  TIENI: SPEGNI"));
+      ClockFaces_Banner(L("TAP: 10 MORE MINUTES  HOLD: OFF", "DOKUN: +10 DK  BASILI TUT: KAPAT", "TOCCA: +10 MINUTI  TIENI: SPEGNI", "TOUCHEZ : +10 MIN  MAINTENIR : ÉTEINDRE"));
   } else if (bannerOn() && !ringing && !full) {
     ClockFaces_Banner(banner);  // the hourglass stands alone on black, no machine border
   }
@@ -1388,15 +1393,15 @@ static void changeVolume(int delta)
 
 static void alarmBanner()
 {
-  if (!alarm_on) showBanner("ALARM OFF", "ALARM KAPALI", "SVEGLIA SPENTA", 1500);
-  else if (alarm_repeat == Repeat::Once) showBanner("ALARM: ONE TIME", "ALARM: TEK SEFER", "SVEGLIA: UNA VOLTA", 1500);
-  else if (alarm_repeat == Repeat::Weekdays) showBanner("ALARM: WEEKDAYS", "ALARM: HAFTA İÇİ", "SVEGLIA: FERIALI", 1500);
-  else if (alarm_repeat == Repeat::Daily) showBanner("ALARM: EVERY DAY", "ALARM: HER GÜN", "SVEGLIA: OGNI GIORNO", 1500);
+  if (!alarm_on) showBanner("ALARM OFF", "ALARM KAPALI", "SVEGLIA SPENTA", "RÉVEIL ÉTEINT", 1500);
+  else if (alarm_repeat == Repeat::Once) showBanner("ALARM: ONE TIME", "ALARM: TEK SEFER", "SVEGLIA: UNA VOLTA", "RÉVEIL : UNE FOIS", 1500);
+  else if (alarm_repeat == Repeat::Weekdays) showBanner("ALARM: WEEKDAYS", "ALARM: HAFTA İÇİ", "SVEGLIA: FERIALI", "RÉVEIL : JOURS DE SEMAINE", 1500);
+  else if (alarm_repeat == Repeat::Daily) showBanner("ALARM: EVERY DAY", "ALARM: HER GÜN", "SVEGLIA: OGNI GIORNO", "RÉVEIL : TOUS LES JOURS", 1500);
   else {  // the picked days by name, Monday first
-    String line = L("ALARM:", "ALARM:", "SVEGLIA:");
+    String line = L("ALARM:", "ALARM:", "SVEGLIA:", "RÉVEIL :");
     for (int d = 1; d <= 7; d++)
       if (alarmDay(d % 7)) line += String(" ") + weekdayName(d % 7);
-    showBanner(line.c_str(), line.c_str(), line.c_str(), 2500);
+    showBanner(line.c_str(), line.c_str(), line.c_str(), line.c_str(), 2500);
   }
 }
 
@@ -1404,7 +1409,7 @@ static void snoozeBanner()
 {
   String at = alarmTime();
   showBanner(("SNOOZE UNTIL " + at + "  HOLD: OFF").c_str(), (at + " YİNE ÇALAR  BASILI TUT: KAPAT").c_str(),
-             ("DI NUOVO ALLE " + at + "  TIENI: SPEGNI").c_str(), 2500);
+             ("DI NUOVO ALLE " + at + "  TIENI: SPEGNI").c_str(), ("RAPPEL À " + at + "  MAINTENIR : ÉTEINDRE").c_str(), 2500);
 }
 
 // The bell: every day, weekdays, the picked days (if any), one time, off.
@@ -1535,7 +1540,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
     case Gesture::LongPress:
       if (state.mode == Mode::Clock && snoozed) {
         stopAlarm();
-        showBanner("SNOOZE OFF", "ERTELEME KAPALI", "POSTICIPO ANNULLATO", 1500);
+        showBanner("SNOOZE OFF", "ERTELEME KAPALI", "POSTICIPO ANNULLATO", "RAPPEL DÉSACTIVÉ", 1500);
         Radio_Beep(523, 60);
       } else if (state.mode == Mode::Clock) {
         alarm_on = !alarm_on;
@@ -1787,7 +1792,7 @@ int Gadget_PageCount()
 const char *Gadget_PageName(int i)
 {
   int k = listedPage(i);
-  return k < 0 ? "" : L(PAGES[k].en, PAGES[k].tr, PAGES[k].it);
+  return k < 0 ? "" : L(PAGES[k].en, PAGES[k].tr, PAGES[k].it, PAGES[k].fr);
 }
 
 bool Gadget_PageCanHide(int i)

@@ -684,7 +684,7 @@ void Touch349Board::checkButtons(uint32_t now_ms)
     if (!boot_held_ && now_ms - boot_down_ms_ >= WIFI_RESET_HOLD_MS) {
       boot_held_ = true;
       setDisplayOn(true);
-      showNotice(L("Resetting Wi-Fi", "Wi-Fi sıfırlanıyor", "Reset del Wi-Fi"), L("The setup network will open", "Kurulum ağı açılacak", "Si aprirà la rete di setup"));
+      showNotice(L("Resetting Wi-Fi", "Wi-Fi sıfırlanıyor", "Reset del Wi-Fi", "Réinitial. Wi-Fi"), L("The setup network will open", "Kurulum ağı açılacak", "Si aprirà la rete di setup", "Le réseau de configuration va s’ouvrir"));
       delay(1500);
       Net_ResetWifi();
     }

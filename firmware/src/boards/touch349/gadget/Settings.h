@@ -8,7 +8,7 @@
 //   city=Lisbon
 //   lat=38.7167
 //   lon=-9.1333
-//   lang=it                 en | tr | it
+//   lang=fr                 en | tr | it | fr
 //   h24=1                   24-hour clock
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   saver=0                 battery saver: 0 = below 20 % | 1 = always | 2 = never
@@ -46,10 +46,10 @@ bool apply(const String &body, String &err); // parse, check, save, take effect
 uint32_t version();                          // goes up on every apply (weather refetches, radio reloads)
 
 // Language of the texts on screen (and of the settings page).
-enum class Lang : uint8_t { EN, TR, IT };
-constexpr int LANG_COUNT = 3;
+enum class Lang : uint8_t { EN, TR, IT, FR };
+constexpr int LANG_COUNT = 4;
 Lang lang();
-const char *langCode(Lang l);  // "en", "tr", "it"
+const char *langCode(Lang l);  // "en", "tr", "it", "fr"
 bool h24();
 bool fahrenheit();
 // Night dim: 0 = off, 1 = 22:00-07:00, 2 = 23:00-07:00, 3 = 00:00-08:00. The screen goes down to NIGHT_DIM_PCT.
@@ -95,12 +95,13 @@ extern const char SETTINGS_PAGE[];
 
 // Pick the text (or any value: a table, a String) for the current language.
 template <typename T>
-inline const T &L(const T &en, const T &tr, const T &it)
+inline const T &L(const T &en, const T &tr, const T &it, const T &fr)
 {
   switch (settings::lang()) {
     case settings::Lang::TR: return tr;
     case settings::Lang::IT: return it;
+    case settings::Lang::FR: return fr;
     default: return en;
   }
 }
-inline const char *L(const char *en, const char *tr, const char *it) { return L<const char *>(en, tr, it); }
+inline const char *L(const char *en, const char *tr, const char *it, const char *fr) { return L<const char *>(en, tr, it, fr); }

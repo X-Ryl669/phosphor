@@ -170,6 +170,9 @@ const T = {
   it: { send: 'Invia un testo', title: 'Titolo (facoltativo)', text: 'Messaggio', ph: 'Cosa deve dire lo schermo?', go: 'Invia', clock: "Torna all'ora",
     hint: 'Resta sullo schermo finché non lo tocchi.', set: 'Impostazioni', sethint: 'Città, lingua, orologio, sveglia, timer, stazioni radio, assistente, pagine',
     open: 'Apri la pagina impostazioni', sent: 'Inviato', err: 'Errore: ', empty: 'Scrivi prima un messaggio', batt: 'batteria', chg: 'in carica', fw: 'firmware' },
+  fr: { send: 'Envoyer un texte', title: 'Titre (facultatif)', text: 'Message', ph: 'Que doit dire l’écran ?', go: 'Envoyer', clock: "Retour à l'heure",
+    hint: 'Il reste à l’écran jusqu’à ce que vous le touchiez.', set: 'Paramètres', sethint: 'Ville, langue, horloge, réveil, minuteurs, stations de radio, assistant, pages',
+    open: 'Ouvrir la page des paramètres', sent: 'Envoyé', err: 'Erreur : ', empty: 'Écrivez d’abord un message', batt: 'batterie', chg: 'en charge', fw: 'micrologiciel' },
 };
 let w = T.en, st = null;
 function say(t, cls) { $('msg').textContent = t; $('msg').className = cls || ''; }
