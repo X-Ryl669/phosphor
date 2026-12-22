@@ -114,7 +114,9 @@ struct Alarm {
   bool on = false;
   int h = 7, m = 30;
   uint8_t days = 0;
-  int32_t fired_at = -1;  // day and minute it last rang for: a new time set the same day rings again
+  int32_t dismiss_day = 0;   // the tick's day number the user dismissed, 0 = none
+  uint16_t dismiss_min = 0;  // and its minute of the day: that time does not ring
+  int32_t fired_at = -1;     // day and minute it last rang for: a new time set the same day rings again
 };
 static Alarm alarms[3];
 static int ring_alarm = 0;  // the alarm that is ringing (or snoozed)
@@ -126,9 +128,14 @@ static uint32_t snooze_end_ms = 0;
 static int snooze_at = 0;           // that moment as a minute of the day, for the clock
 static int tick_minute = 0;         // minute of the day at the last tick
 static int cur_wd = 0;              // weekday of the last tick, 0 = Sunday
+static int cur_y = 0, cur_m = 0, cur_d = 0;  // and its date, for the dismissal
 #define ALARM_MAX_MS (30 * 60 * 1000UL)
 #define ALARM_RADIO_GRACE_MS 12000
 #define SNOOZE_MIN 10
+// Within this many minutes of the next alarm, the clock offers to dismiss it for this time.
+#define DISMISS_WINDOW_MIN 30
+// The dismiss button on the clock, right of the bell.
+static const int DISMISS_X = 532, DISMISS_Y = 88, DISMISS_W = 100, DISMISS_H = 26;
 // While it rings, the keys to it show for the first RING_HINT_MS of every RING_HINT_EVERY_MS (they cover the digits).
 #define RING_HINT_MS 4000
 #define RING_HINT_EVERY_MS 10000
@@ -197,6 +204,8 @@ static void savePrefs()
     snprintf(key, sizeof(key), "al%d_h", i); prefs.putUChar(key, alarms[i].h);
     snprintf(key, sizeof(key), "al%d_m", i); prefs.putUChar(key, alarms[i].m);
     snprintf(key, sizeof(key), "al%d_d", i); prefs.putUChar(key, alarms[i].days);
+    snprintf(key, sizeof(key), "al%d_dd", i); prefs.putUInt(key, alarms[i].dismiss_day);
+    snprintf(key, sizeof(key), "al%d_dm", i); prefs.putUShort(key, alarms[i].dismiss_min);
   }
   prefs.putUChar("st2", Radio_Station());
   if (!radio_by_alarm) prefs.putUChar("volume", Radio_Volume());  // not the alarm's rising volume
@@ -207,6 +216,20 @@ static int weekday(int y, int m, int d)
   static const int t[] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
   if (m < 3) y--;
   return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
+}
+
+// The tick's day number (y*400 + m*32 + d) n days after that date, for the alarm dismissal.
+static int32_t dayIdPlus(int y, int m, int d, int n)
+{
+  static const int MDAYS[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+  for (; n > 0; n--) {
+    int leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    if (++d > MDAYS[m - 1] + (m == 2 && leap)) {
+      d = 1;
+      if (++m > 12) m = 1, y++;
+    }
+  }
+  return y * 400 + m * 32 + d;
 }
 
 static String two(int v)
@@ -244,25 +267,26 @@ static bool alarmDay(const Alarm &a, int wd)
   return a.days & (1 << ((wd + 6) % 7));
 }
 
-// The next alarm that rings: its index and time, false when none is on. An alarm without days is the once kind: the
-// next time it stands, today or tomorrow (it rings once, then switches itself off).
-static bool alarmNext(int &idx, int &hh, int &mm, int now_min, int today_wd)
+// The next alarm that rings: its index, time and how many days ahead, false when none is on. An alarm without days
+// is the once kind: the next time it stands, today or tomorrow (it rings once, then switches itself off). A time the
+// user dismissed does not count: the clock shows the next one that really rings.
+static bool alarmNext(int &idx, int &hh, int &mm, int &ahead, int now_min, int y, int m, int d)
 {
   idx = -1;
+  ahead = 0;
   int best = 8 * 1440 + 1440;
+  int today_wd = weekday(y, m, d);
   for (int i = 0; i < 3; i++) {
     const Alarm &a = alarms[i];
     if (!a.on) continue;
     int t = a.h * 60 + a.m;
-    if (!a.days) {
-      int cand = (t >= now_min ? 0 : 1) * 1440 + t;
-      if (cand < best) best = cand, idx = i;
-      continue;
-    }
-    for (int ahead = 0; ahead < 7; ahead++) {
-      if (!alarmDay(a, (today_wd + ahead) % 7)) continue;
-      if (ahead == 0 && t < now_min) continue;
-      int cand = ahead * 1440 + t;
+    int span = a.days ? 7 : 2;
+    for (int k = 0; k < span; k++) {
+      if (a.days && !alarmDay(a, (today_wd + k) % 7)) continue;
+      if (k == 0 && t < now_min) continue;
+      if (a.dismiss_day == dayIdPlus(y, m, d, k) && a.dismiss_min == t) continue;  // dismissed for this time
+      ahead = k;
+      int cand = k * 1440 + t;
       if (cand < best) best = cand, idx = i;
       break;
     }
@@ -270,6 +294,34 @@ static bool alarmNext(int &idx, int &hh, int &mm, int now_min, int today_wd)
   if (idx < 0) return false;
   hh = (best % 1440) / 60, mm = best % 60;
   return true;
+}
+
+// Within the window before the next alarm: the clock offers to dismiss it for this time.
+static bool dismissOffer()
+{
+  int idx, hh, mm, ahead;
+  if (!alarmNext(idx, hh, mm, ahead, tick_minute, cur_y, cur_m, cur_d)) return false;
+  int delta = ahead * 1440 + alarms[idx].h * 60 + alarms[idx].m - tick_minute;
+  return delta >= 0 && delta <= DISMISS_WINDOW_MIN;
+}
+
+// The dismiss button: the once kind switches itself off for good; the others skip this time and ring on their next day.
+static void dismissNextAlarm()
+{
+  int idx, hh, mm, ahead;
+  if (!alarmNext(idx, hh, mm, ahead, tick_minute, cur_y, cur_m, cur_d)) return;
+  Alarm &a = alarms[idx];
+  if (!a.days) {
+    a.on = false;
+    showBanner("ALARM OFF", "ALARM KAPALI", "SVEGLIA SPENTA", "RÉVEIL ÉTEINT", 1500);
+  } else {
+    a.dismiss_day = dayIdPlus(cur_y, cur_m, cur_d, ahead);
+    a.dismiss_min = a.h * 60 + a.m;
+    showBanner("ALARM OFF THIS TIME", "BU SEFER KAPALI", "SVEGLIA SPENTA PER ORA", "RÉVEIL ÉTEINT POUR L'INSTANT", 1500);
+  }
+  savePrefs();
+  state.dirty = true;
+  Radio_Beep(523, 60);
 }
 
 static void stopAlarm()
@@ -465,17 +517,18 @@ static String alarmLabel(int idx)
 static String nextAlarmTime(const DateTime &now)
 {
   if (snoozed) return two(snooze_at / 60) + ":" + two(snooze_at % 60);
-  int idx, hh, mm;
-  if (alarmNext(idx, hh, mm, now.hour * 60 + now.minute, weekday(now.year, now.month, now.day)))
+  int idx, hh, mm, ahead;
+  if (alarmNext(idx, hh, mm, ahead, now.hour * 60 + now.minute, now.year, now.month, now.day))
     return two(hh) + ":" + two(mm);
   return "--:--";
 }
 
 static void drawClock(const DateTime &now)
 {
-  int nidx, nhh, nmm;
-  bool has_next = alarmNext(nidx, nhh, nmm, now.hour * 60 + now.minute, weekday(now.year, now.month, now.day));
+  int nidx, nhh, nmm, nahead;
+  bool has_next = alarmNext(nidx, nhh, nmm, nahead, now.hour * 60 + now.minute, now.year, now.month, now.day);
   String next_t = nextAlarmTime(now);
+  bool offer = !ringing && !snoozed && dismissOffer();  // the next alarm is close: it can be dismissed for this time
   bool alarm_set = has_next || ringing || snoozed;  // a one-time alarm is off as soon as it rings
   bool alarm_lit = ringing ? blinkOn(300) : alarm_set;
   if (theme::current() != theme::VFD) {
@@ -488,7 +541,7 @@ static void drawClock(const DateTime &now)
                        String(weekdayName(wd, true)), String(weekdayName(wd)), date,
                        settings::h24() ? "24H" : now.hour < 12 ? "AM" : "PM",
                        next_t, alarm_set, now.second,
-                       UpdateCheck_Newer(), alarmLabel(has_next ? nidx : -1) };
+                       UpdateCheck_Newer(), alarmLabel(has_next ? nidx : -1), offer };
     ClockFaces_Draw(face);
     return;
   }
@@ -518,8 +571,14 @@ static void drawClock(const DateTime &now)
     sprite(ARROW, 5, 412, 88, 2, HOT);
     text(L("NEW", "YENİ", "NUOVO", "NOUVEAU"), 428, 88, 2, DIM_INK);
   }
-  String by_bell = ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : alarmLabel(has_next ? nidx : -1);
-  text(by_bell.c_str(), 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
+  if (offer) {  // the next alarm is close: a button to let it pass this time
+    const char *dm = L("DISMISS", "YOKSAY", "RIFIUTA", "REJETER");
+    frame(DISMISS_X, DISMISS_Y, DISMISS_W, DISMISS_H, HOT);
+    text(dm, DISMISS_X + (DISMISS_W - textWidth(dm, 2)) / 2, DISMISS_Y + 6, 2, HOT_INK);
+  } else {
+    String by_bell = ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : alarmLabel(has_next ? nidx : -1);
+    text(by_bell.c_str(), 512, 96, 2, alarm_lit ? HOT_INK : GHOST_INK);
+  }
   seg(next_t.c_str(), 492, 120, 24, 40, 5, 5, alarm_set ? HOT_INK : Ink{ DIM });
   drawBatteryBadge(now);
 }
@@ -1057,8 +1116,8 @@ static void drawAlarm()
   if (snoozed) {
     status = String(L("SNOOZE", "ERTELEME", "POSTICIPA", "RAPPEL")) + " " + two(snooze_at / 60) + ":" + two(snooze_at % 60);
   } else {
-    int idx, hh, mm;
-    status = alarmNext(idx, hh, mm, tick_minute, cur_wd)
+    int idx, hh, mm, ahead;
+    status = alarmNext(idx, hh, mm, ahead, tick_minute, cur_y, cur_m, cur_d)
                  ? String(L("NEXT", "SONRAKİ", "PROSSIMO", "SUIVANT")) + " " + two(hh) + ":" + two(mm)
                  : String(L("OFF", "KAPALI", "SPENTA", "ÉTEINT"));
   }
@@ -1116,6 +1175,8 @@ void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool))
     snprintf(key, sizeof(key), "al%d_h", i); alarms[i].h = prefs.getUChar(key, 7);
     snprintf(key, sizeof(key), "al%d_m", i); alarms[i].m = prefs.getUChar(key, 30);
     snprintf(key, sizeof(key), "al%d_d", i); alarms[i].days = prefs.getUChar(key, 0);
+    snprintf(key, sizeof(key), "al%d_dd", i); alarms[i].dismiss_day = prefs.getUInt(key, 0);
+    snprintf(key, sizeof(key), "al%d_dm", i); alarms[i].dismiss_min = prefs.getUShort(key, 0);
   }
   egg_set_s = constrain(prefs.getUShort("egg", 600), 0, 99 * 60);
   Radio_Begin(bus, amp);
@@ -1324,10 +1385,12 @@ void Gadget_Tick(const DateTime &now)
   int day = now.year * 400 + now.month * 32 + now.day;
   tick_minute = now.hour * 60 + now.minute;
   cur_wd = weekday(now.year, now.month, now.day);
+  cur_y = now.year, cur_m = now.month, cur_d = now.day;
   int32_t minute_now = day * 1440 + tick_minute;
   for (int i = 0; i < 3 && !ringing; i++) {
     Alarm &a = alarms[i];
-    if (a.on && now.hour == a.h && now.minute == a.m && a.fired_at != minute_now &&
+    bool dismissed = a.dismiss_day == day && a.dismiss_min == tick_minute;  // the user let this time pass
+    if (a.on && !dismissed && now.hour == a.h && now.minute == a.m && a.fired_at != minute_now &&
         (!a.days || alarmDay(a, cur_wd))) {
       a.fired_at = minute_now;
       if (!a.days) {  // the once kind: off as soon as it rings
@@ -1484,9 +1547,9 @@ static void changeVolume(int delta)
 
 static void snoozeBanner()
 {
-  int idx, hh, mm;
+  int idx, hh, mm, ahead;
   String at = snoozed ? two(snooze_at / 60) + ":" + two(snooze_at % 60)
-            : alarmNext(idx, hh, mm, tick_minute, cur_wd) ? two(hh) + ":" + two(mm) : "--:--";
+            : alarmNext(idx, hh, mm, ahead, tick_minute, cur_y, cur_m, cur_d) ? two(hh) + ":" + two(mm) : "--:--";
   showBanner(("SNOOZE UNTIL " + at + "  HOLD: OFF").c_str(), (at + " YİNE ÇALAR  BASILI TUT: KAPAT").c_str(),
              ("DI NUOVO ALLE " + at + "  TIENI: SPEGNI").c_str(), ("RAPPEL À " + at + "  MAINTENIR : ÉTEINDRE").c_str(), 2500);
 }
@@ -1497,6 +1560,10 @@ static void tapClock(int x, int y)
   if (x < 480 || y < 88) return;
   if (snoozed) {
     snoozeBanner();
+    return;
+  }
+  if (dismissOffer() && x >= 526 && y < 118) {  // the button: this alarm stays quiet this time
+    dismissNextAlarm();
     return;
   }
   state.mode = Mode::Alarm;
@@ -1768,8 +1835,8 @@ String Gadget_Command(const String &name, const String &arg)
       alarms[0].m = constrain(arg.substring(arg.indexOf(':') + 1).toInt(), 0, 59);
       alarms[0].on = true;
     } else if (arg == "ring") {
-      int idx, hh, mm;
-      startAlarm(alarmNext(idx, hh, mm, tick_minute, cur_wd) ? idx : 0);
+      int idx, hh, mm, ahead;
+      startAlarm(alarmNext(idx, hh, mm, ahead, tick_minute, cur_y, cur_m, cur_d) ? idx : 0);
     } else if (arg == "snooze" && ringing) {
       snoozeAlarm();
     } else if (arg == "skip" && snoozed) {
@@ -1835,8 +1902,8 @@ String Gadget_Command(const String &name, const String &arg)
   String title = Radio_Title();
   title.replace("\\", "");
   title.replace("\"", "'");
-  int nidx, nhh = 0, nmm = 0;
-  bool has_next = alarmNext(nidx, nhh, nmm, tick_minute, cur_wd);
+  int nidx, nhh = 0, nmm = 0, nahead = 0;
+  bool has_next = alarmNext(nidx, nhh, nmm, nahead, tick_minute, cur_y, cur_m, cur_d);
   bool any_on = false;
   String alist;
   static const char DAY_LETTERS[] = "MTWTFSS";  // Monday first, like the alarm card

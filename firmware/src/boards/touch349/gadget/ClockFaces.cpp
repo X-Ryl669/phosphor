@@ -169,9 +169,15 @@ void ClockFaces_Draw(const ClockFace &f)
       label(L("NEW", "YENİ", "NUOVO", "NOUVEAU"), 428, 88, hot, amiga);
     }
     sprite(BELL, 7, 492, 94, 2, alarm);
-    String by_bell = f.ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : f.alarm_label;
-    bool tight = amiga && by_bell.length() > 5;  // the window ends at 630
-    label(by_bell, tight ? 508 : 512, 96, alarm, amiga, 2, tight ? 13 : 0);
+    if (f.dismiss) {  // the next alarm is close: a button to let it pass this time
+      String dm = String(L("DISMISS", "YOKSAY", "RIFIUTA", "REJETER"));
+      frame(508, 90, 122, 24, alarm);
+      label(dm, 508 + (122 - MachineTextWidth(dm)) / 2, 95, alarm, amiga);
+    } else {
+      String by_bell = f.ringing ? String(L("WAKE UP!", "UYAN!", "SVEGLIA!", "DEBOUT !")) : f.alarm_label;
+      bool tight = amiga && by_bell.length() > 5;  // the window ends at 630
+      label(by_bell, tight ? 508 : 512, 96, alarm, amiga, 2, tight ? 13 : 0);
+    }
     label(f.alarm_time, 492, 120, f.alarm_on ? hot : dim, amiga, 3);
     if (f.battery >= 0) {
       int pct = constrain(f.battery, 0, 100);
@@ -202,7 +208,10 @@ void ClockFaces_Draw(const ClockFace &f)
     }
     if (f.cursor) rect(30, 32, 16, 16, BASIC);
     MachineBlockText(f.time, (W - MachineBlockText(f.time, 0, 0, false)) / 2, 56);
-    String date = f.date, alarm = f.ringing ? f.alarm : f.alarm_label + " " + f.alarm;
+    String date = f.date,
+           alarm = f.ringing ? f.alarm
+                   : f.dismiss ? String(L("DISMISS", "YOKSAY", "RIFIUTA", "REJETER")) + " " + f.alarm
+                   : f.alarm_label + " " + f.alarm;
     String batt = f.battery >= 0 ? "   " + String(L("BATT ", "PİL ", "BATT ", "BATT ")) + String(f.battery) + "%" : "";
     int available = W - 2 * (theme::def().border_w + 24);
     if (MachineTextWidth(date + "   " + alarm + batt) > available) batt = "";
