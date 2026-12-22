@@ -151,7 +151,7 @@ struct Hint {
   const char *en, *tr, *it, *fr;  // same wording as the Settings > Help pages
 };
 static const Hint HINTS[] = {
-  { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI", "TOCCA LA CAMPANA: OGNI GIORNO, UNA VOLTA, OFF", "TOUCHEZ LA CLOCHE : CHAQUE JOUR, UNE FOIS, OFF" },
+  { Mode::Clock, "TAP THE BELL: EVERY DAY, ONE TIME, OFF", "ZİLE DOKUN: HER GÜN, TEK SEFER, KAPALI", "TOCCA LA CAMPANA: OGNI GIORNO, UNA VOLTA, OFF", "TOUCHEZ LA CLOCHE : QUOTIDIEN, UNIQUE, OFF" },
   { Mode::Radio, "TAP: PLAY / STOP", "DOKUN: ÇAL / DURDUR", "TOCCA: SUONA / FERMA", "TOUCHEZ : LIRE / STOP" },
   { Mode::Assistant, "HOLD TO TALK", "KONUŞMAK İÇİN BASILI TUT", "TIENI PREMUTO PER PARLARE", "MAINTENEZ POUR PARLER" },
   { Mode::Weather, "SWIPE LEFT/RIGHT: NEXT PAGE", "SAĞA/SOLA KAYDIR: SAYFA", "SCORRI SX/DX: ALTRA PAGINA", "GLISSEZ G/D : PAGE SUIVANTE" },
@@ -437,8 +437,8 @@ static String alarmLabel()
       int n = __builtin_popcount(settings::alarmDays());
       return String(n) + (n == 1 ? L(" DAY", " GÜN", " GIORNO", " JOUR") : L(" DAYS", " GÜN", " GIORNI", " JOURS"));
     }
-    case Repeat::Once: return L("ONE TIME", "TEK SEFER", "UNA VOLTA", "UNE FOIS");
-    default: return L("EVERY DAY", "HER GÜN", "OGNI GIORNO", "TOUS LES JOURS");
+    case Repeat::Once: return L("ONE TIME", "TEK SEFER", "UNA VOLTA", "UNIQUE");
+    default: return L("EVERY DAY", "HER GÜN", "OGNI GIORNO", "QUOTIDIEN");
   }
 }
 
