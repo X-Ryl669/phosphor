@@ -55,8 +55,8 @@
 
 // The panel wants the high byte of each RGB565 pixel first.
 #define SWAP_BYTES true
-#define BRIGHTNESS_MIN_PCT 5  // the dimmest level that is still lit
-#define BL_DUTY_DIMMEST 150   // PWM duty (of 256, active low) at that level, see setDuty()
+#define BRIGHTNESS_MIN_PCT 3   // the dimmest steady level: nearer the cutoff the driver flickers
+#define BL_DUTY_DIMMEST 158    // PWM duty (of 256, active low) at that level, see setDuty()
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700

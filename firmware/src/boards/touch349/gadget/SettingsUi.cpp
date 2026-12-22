@@ -342,7 +342,7 @@ static void change(int dir)
       int b = board().brightness();
       if (b < 0) break;
       int to = dir > 0 ? (b / 10 + 1) * 10 : ((b + 9) / 10 - 1) * 10;
-      board().setBrightness(constrain(to, 5, 100), false);  // the panel shows the level; no overlay
+      board().setBrightness(to, false);  // the panel shows the level; no overlay; setBrightness clamps to the board's range
       break;
     }
     case CITY:
@@ -498,7 +498,7 @@ static void drawValue()
   if (sel == BRIGHT && board().brightness() >= 0) {
     int b = board().brightness(), x0 = (PX0 + PX1) / 2 - 119;
     for (int i = 0; i < 20; i++) {
-      bool on = b >= (i + 1) * 5;
+      bool on = b > 0 && (b >= (i + 1) * 5 || i == 0);  // the first segment means "some light", down to the board's minimum
       rect(x0 + i * 12, 120, 8, 14, on ? LIT : GHOST);
     }
   } else if (note.length()) {

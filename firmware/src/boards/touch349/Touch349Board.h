@@ -33,7 +33,7 @@ class Touch349Board : public Board {
   static constexpr int WIDTH = 640;
   static constexpr int HEIGHT = 172;
   // BOOT steps through these; the overlay lights one segment per step.
-  static constexpr int LEVELS[] = { 10, 25, 45, 70, 100 };
+  static constexpr int LEVELS[] = { 3, 10, 25, 45, 70, 100 };
   static constexpr int LEVEL_COUNT = sizeof(LEVELS) / sizeof(LEVELS[0]);
   // Bar palette from DESIGN.md (OKLCH converted), RGB565.
   static constexpr uint16_t BG = 0x1081;

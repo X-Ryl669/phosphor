@@ -351,7 +351,7 @@ static void setupRoutes()
       }
     });
 
-  // Backlight: POST /brightness?pct=5..100; GET reads it. Boards without a backlight answer 501.
+  // Backlight: POST /brightness?pct=N, clamped to the board's range; GET reads it. Boards without a backlight answer 501.
   server.on("/brightness", HTTP_ANY, []() {
     if (board().brightness() < 0) {
       server.send(501, "text/plain", "no backlight\n");
