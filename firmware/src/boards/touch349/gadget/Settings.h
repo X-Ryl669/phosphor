@@ -12,7 +12,8 @@
 //   h24=1                   24-hour clock
 //   unit=c                  c | f, temperatures (and wind in mph with f)
 //   saver=0                 battery saver: 0 = below 20 % | 1 = always | 2 = never
-//   days=135                days the alarm rings on, 1 = Monday .. 7 = Sunday; empty = the bell's own steps only
+//   days=135                legacy: days the old single alarm rang on, 1 = Monday .. 7 = Sunday; read once to fill
+//                           the first alarm of the alarm card, then unused (the card keeps its own days)
 //   focus=25  short=5  long=15   pomodoro minutes
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order

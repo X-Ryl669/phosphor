@@ -7,7 +7,7 @@
 #define FW_VERSION "dev"
 #endif
 
-enum class Mode { Clock, Info, Message, Image, Aquarium, AquariumNight, Radio, Weather, Timer, Snow, Fire, Sea, Study, Wave, Lava, Hourglass, Settings, Tools, Play, App, Move, Assistant };
+enum class Mode { Clock, Info, Message, Image, Aquarium, AquariumNight, Radio, Weather, Timer, Snow, Fire, Sea, Study, Wave, Lava, Hourglass, Settings, Tools, Play, App, Move, Assistant, Alarm };
 
 struct DeviceState {
   Mode mode = Mode::Clock;

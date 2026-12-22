@@ -449,8 +449,8 @@ struct Tool {
 };
 static const Tool TOOLS[] = {
   { "self.get_device_status",
-    "Current state of this desk gadget: theme, radio (on/off, station, song), speaker volume 0-100, alarm time, "
-    "whether it is on, how often it rings and any snooze, countdown timer, movement reminder. Call it first to answer questions about the device or before changing a value "
+    "Current state of this desk gadget: theme, radio (on/off, station, song), speaker volume 0-100, the alarms (up to "
+    "three, each with its time, its days and whether it is on) and any snooze, countdown timer, movement reminder. Call it first to answer questions about the device or before changing a value "
     "relative to the current one (e.g. louder).",
     "{\"type\":\"object\",\"properties\":{}}" },
   { "self.audio_speaker.set_volume", "Set the speaker volume (radio and voice), 0-100.",
@@ -463,13 +463,12 @@ static const Tool TOOLS[] = {
     "{\"type\":\"object\",\"properties\":{\"station\":{\"type\":\"string\"}}}" },
   { "self.radio.stop", "Stop the radio.", "{\"type\":\"object\",\"properties\":{}}" },
   { "self.alarm.set",
-    "Set the alarm clock to a time of day (24 h, HH:MM) and switch it on. repeat: daily, weekdays (Monday to Friday), "
-    "days (the days picked on the settings page) or once (off after it rings); left out = unchanged.",
-    "{\"type\":\"object\",\"properties\":{\"time\":{\"type\":\"string\",\"description\":\"HH:MM\"},"
-    "\"repeat\":{\"type\":\"string\",\"enum\":[\"daily\",\"weekdays\",\"days\",\"once\"]}},\"required\":[\"time\"]}" },
+    "Set the first alarm to a time of day (24 h, HH:MM) and switch it on. The alarm card on the device sets which "
+    "days it rings on (no day picked: it rings once, then switches itself off).",
+    "{\"type\":\"object\",\"properties\":{\"time\":{\"type\":\"string\",\"description\":\"HH:MM\"}},\"required\":[\"time\"]}" },
   { "self.alarm.snooze", "Silence the ringing alarm for ten minutes; it rings again after.",
     "{\"type\":\"object\",\"properties\":{}}" },
-  { "self.alarm.switch", "Switch the alarm on or off (keeps its time); also stops a ringing alarm when off.",
+  { "self.alarm.switch", "Switch the first alarm on or off (keeps its time); also stops a ringing alarm when off.",
     "{\"type\":\"object\",\"properties\":{\"on\":{\"type\":\"boolean\"}},\"required\":[\"on\"]}" },
   { "self.conversation.end",
     "End the voice conversation: call it when the user says goodbye, that's enough, stop listening or the like. Say a "
@@ -481,9 +480,9 @@ static const Tool TOOLS[] = {
   { "self.screen.set_theme", "Change the look of the whole device: vfd (fluorescent display), c64, amiga or atari (2600).",
     "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\",\"enum\":[\"vfd\",\"c64\",\"amiga\",\"atari\"]}},\"required\":[\"theme\"]}" },
   { "self.screen.show_page",
-    "Show a page of the device when you have finished speaking: clock, radio, weather, timer, study (focus timer), "
+    "Show a page of the device when you have finished speaking: clock, alarm (the three alarms), radio, weather, timer, study (focus timer), "
     "move (reminder to get up: 25 min sitting, 5 min walking), hourglass, aquarium, snow, fire (fireplace), sea (lighthouse), wave (ship), lava (lava lamp).",
-    "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"radio\",\"weather\",\"timer\",\"study\","
+    "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"alarm\",\"radio\",\"weather\",\"timer\",\"study\","
     "\"move\",\"hourglass\",\"aquarium\",\"snow\",\"fire\",\"sea\",\"wave\",\"lava\"]}},\"required\":[\"page\"]}" },
 };
 
@@ -529,16 +528,8 @@ static bool callTool(const char *name, const cJSON *args, String &text)
       text = "time must be HH:MM";
       return false;
     }
-    String repeat = argStr(args, "repeat");
-    if (repeat.length()) {
-      String r = runCommand("alarm", repeat);
-      if (r.indexOf("\"error\"") >= 0) {
-        text = r;
-        return false;
-      }
-    }
     runCommand("alarm", t);
-    text = "alarm set to " + t + " and on" + (repeat.length() ? ", " + repeat : String(""));
+    text = "alarm set to " + t + " and on";
   } else if (!strcmp(name, "self.alarm.switch")) {
     const cJSON *on = cJSON_GetObjectItem(args, "on");
     bool b = cJSON_IsTrue(on);
