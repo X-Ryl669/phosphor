@@ -38,6 +38,8 @@ void RadioFaces_Draw(const RadioFaceData &face);
 void RadioFaces_Border();
 void WeatherFaces_Draw(const WeatherFace &face);
 void MachineLabel(const String &s, int x, int y, uint16_t color, bool shadow = false);
+// Machine glyphs at a given pitch, whatever the theme is: the alarm card's times in the Amiga clock face's alarm font.
+void MachineTime(const String &s, int x, int y, int pitch, uint16_t color);
 void MachinePanel(int x, int y, int w, int h);
 void MachineShade(int x, int y, int w, int h);
 void MachineTemperature(const String &s, int x, int y, bool amiga, bool atari);

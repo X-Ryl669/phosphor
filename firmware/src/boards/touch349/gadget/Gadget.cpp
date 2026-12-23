@@ -1134,11 +1134,11 @@ static void drawAlarm()
     }
     char tbuf[6];
     snprintf(tbuf, sizeof(tbuf), "%02d:%02d", a.h, a.m);
-    seg(tbuf, 52, y + 2, 16, 26, 3, 3, a.on ? Ink{ LIT, HALO, GHOST } : Ink{ DIM, NONE, GHOST });
+    MachineTime(tbuf, 44, y + 5, 3, a.on ? LIT : DIM);  // the Amiga clock face's alarm font: five 24 px cells
     for (int j = 0; j < 7; j++) {
-      int x = 164 + j * 68;
+      int x = 172 + j * 65;
       bool d = a.days & (1 << j);
-      frame(x, y + 4, 56, 22, d ? DIM : GHOST);
+      frame(x, y + 4, 57, 22, d ? DIM : GHOST);
       const char *n = alarmDayName(j);
       text(n, x + 28 - textWidth(n, 2) / 2, y + 8, 2, d ? LIT_INK : GHOST_INK);
     }
@@ -1582,15 +1582,15 @@ static void tapAlarm(int x, int y)
   int i = (y - ALARM_ROW_Y) / ALARM_ROW_H;
   if (i < 0 || i > 2) return;
   Alarm &a = alarms[i];
-  if (x < 44) {  // the box
+  if (x < 42) {  // the box
     a.on = !a.on;
     a.fired_at = -1;  // switched on at this very minute: it may ring right away
-  } else if (x < 150) {  // the time
-    if (x < 96) a.h = (a.h + 1) % 24;
+  } else if (x < 168) {  // the time: hours +1, minutes +5
+    if (x < 104) a.h = (a.h + 1) % 24;
     else a.m = (a.m + 5) % 60;
     a.on = true;
   } else {  // a day
-    int j = (x - 164) / 68;
+    int j = (x - 172) / 65;
     if (j < 0 || j > 6) return;
     a.days ^= 1 << j;
   }
@@ -1602,9 +1602,9 @@ static void tapAlarm(int x, int y)
 static void holdAlarm(int x, int y)
 {
   int i = (y - ALARM_ROW_Y) / ALARM_ROW_H;
-  if (i < 0 || i > 2 || x < 44 || x >= 150) return;  // the time only, not the box or the days
+  if (i < 0 || i > 2 || x < 42 || x >= 168) return;  // the time only, not the box or the days
   Alarm &a = alarms[i];
-  if (x < 96) a.h = (a.h + 23) % 24;
+  if (x < 104) a.h = (a.h + 23) % 24;
   else a.m = (a.m + 55) % 60;
   a.on = true;
   savePrefs();

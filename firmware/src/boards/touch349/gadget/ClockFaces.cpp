@@ -260,6 +260,14 @@ void ClockFaces_Banner(const String &line)
   setStyle(saved);
 }
 void MachineLabel(const String &s, int x, int y, uint16_t color, bool shadow) { label(s, x, y, color, shadow); }
+void MachineTime(const String &s, int x, int y, int pitch, uint16_t color)
+{
+  // The alarm card's times: the Amiga clock face's own alarm font, in every theme.
+  Style saved = style();
+  setStyle({ &AMIGA_FONT, false, false, false });
+  label(s, x, y, color, false, pitch);
+  setStyle(saved);
+}
 void MachinePanel(int x, int y, int w, int h) { panel(x, y, w, h); }
 
 void MachineShade(int x0, int y0, int w, int h)
