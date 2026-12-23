@@ -1,7 +1,7 @@
 #pragma once
 
 // The retro desk gadget on the 3.49 bar (design/retro, direction A): its own pages, swiped left/right, each drawn in
-// the VFD look: clock, alarm, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
+// the VFD look: clock, alarm, lamp, radio, weather, aquarium, snow globe, countdown and a few ambient scenes.
 // Vertical swipes change the volume everywhere. The board feeds it gestures and button presses.
 
 #include <Arduino.h>
@@ -9,6 +9,10 @@
 #include "../../../hw/i2c_bsp.h"
 
 enum class Gesture { Tap, LongPress, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
+
+// Two touches closer together than this are one double tap: on the dark glass it wakes straight to the lamp card,
+// on the lamp card it puts the screen back off. (The physical key has its own DOUBLE_TAP_MS in firmware.ino.)
+constexpr uint32_t TOUCH_DOUBLE_TAP_MS = 500;
 
 void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool on));
 // Every loop: alarm, timer phases, beeps.
@@ -19,6 +23,8 @@ void Gadget_Render(const DateTime &now);
 // Redraw period of the current page, 0 = only when something changes.
 uint32_t Gadget_FrameMs(Mode m);
 void Gadget_Gesture(Gesture g, int x, int y);
+// The second touch of a double tap on the dark glass: the board has woken the screen, go straight to the lamp card.
+void Gadget_WakeLamp();
 // A finger just touched down (before any gesture is known). True = an open app (a game) acts on it right now: the board
 // then sends no tap, swipe or vertical swipe for this touch, only a LongPress if the finger stays.
 bool Gadget_TouchDown(int x, int y);

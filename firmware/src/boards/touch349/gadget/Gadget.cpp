@@ -52,6 +52,7 @@ struct PageInfo {
 static const PageInfo PAGES[] = {
   { Mode::Clock, "clock", "CLOCK", "SAAT", "OROLOGIO", "HORLOGE", false },
   { Mode::Alarm, "alarm", "ALARM", "ALARM", "SVEGLIA", "RÉVEIL", false },
+  { Mode::Lamp, "lamp", "LAMP", "LAMBA", "LAMPADA", "LAMPE", false },
   { Mode::Radio, "radio", "RADIO", "RADYO", "RADIO", "RADIO", true },
   { Mode::Assistant, "assistant", "ASSISTANT", "ASİSTAN", "ASSISTENTE", "ASSISTANT", true },
   { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", "METEO", "MÉTÉO", true },
@@ -1145,6 +1146,13 @@ static void drawAlarm()
   }
 }
 
+// The lamp card: one warm colour all over, the bedside lamp it stands for. The panel runs at full brightness and no
+// dimming while it is up (lampTick); a double tap puts the screen back off, a swipe leaves as usual.
+static void drawLamp()
+{
+  clear(px::rgb(255, 190, 110));
+}
+
 // ---------------------------------------------------------------------------------------------------------------------
 // Interface
 // ---------------------------------------------------------------------------------------------------------------------
@@ -1286,6 +1294,31 @@ static void applyDim()
   board().setDim(pct);
 }
 
+// The lamp card runs the panel at full light and no dimming, the way the lamp it stands for does; the brightness and
+// the dimming it interrupted come back when the card is left. (setBrightness also ends any night / saver dim.)
+static void lampTick()
+{
+  static int saved_bright = -1;
+  // The lamp does not survive the screen being off, whatever turned it off: a wake lands on the clock, not on the lamp.
+  if (state.mode == Mode::Lamp && !board().displayOn()) {
+    state.mode = Mode::Clock;
+    state.mode_until_ms = 0;
+    state.dirty = true;
+  }
+  if (state.mode == Mode::Lamp) {
+    if (saved_bright < 0) {
+      saved_bright = board().brightness();
+      board().setBrightness(100, false);
+      state.dirty = true;
+    }
+  } else if (saved_bright >= 0) {
+    board().setBrightness(saved_bright, false);
+    saved_bright = -1;
+    applyDim();  // the night or saver dimming comes straight back
+    state.dirty = true;
+  }
+}
+
 static bool saverWanted()
 {
   if (settings::saver() != settings::Saver::Low) return settings::saver() == settings::Saver::On;
@@ -1382,6 +1415,7 @@ void Gadget_Tick(const DateTime &now)
     was = state.mode;
   }
   dimTick(now);
+  lampTick();
   cpuTick();
   SettingsUi_Tick();
   autoPage();
@@ -1434,7 +1468,7 @@ bool Gadget_Draws(Mode m)
   return m == Mode::Clock || m == Mode::Radio || m == Mode::Weather || m == Mode::Aquarium || m == Mode::Snow || m == Mode::Timer ||
          m == Mode::Fire || m == Mode::Sea || m == Mode::Study || m == Mode::Wave || m == Mode::Lava ||
          m == Mode::Hourglass || m == Mode::Settings || m == Mode::Tools || m == Mode::Play || m == Mode::App ||
-         m == Mode::Move || m == Mode::Assistant || m == Mode::Message || m == Mode::Alarm;
+         m == Mode::Move || m == Mode::Assistant || m == Mode::Message || m == Mode::Alarm || m == Mode::Lamp;
 }
 
 void Gadget_Render(const DateTime &now)
@@ -1442,6 +1476,7 @@ void Gadget_Render(const DateTime &now)
   switch (state.mode) {
     case Mode::Clock: drawClock(now); break;
     case Mode::Alarm: drawAlarm(); break;
+    case Mode::Lamp: drawLamp(); break;
     case Mode::Radio: drawRadio(now); break;
     case Mode::Assistant: AssistantFace_Draw(hhmm(now).c_str()); break;
     case Mode::Message: MessageFace_Draw(state.message_title, state.message, hhmm(now).c_str()); break;
@@ -1477,8 +1512,9 @@ void Gadget_Render(const DateTime &now)
     frame(140, 62, 360, 46, DIM);
     drawVolumeBar(158, 78);
   }
-  bool full = (state.mode == Mode::App && Apps_FullScreen()) ||  // the lamp is one color all over
-              (state.mode == Mode::Message && MessageFace_OwnBorder());  // the C64 tape loader's raster bars
+  bool full = (state.mode == Mode::App && Apps_FullScreen()) ||  // the lamp app is one color all over
+              (state.mode == Mode::Message && MessageFace_OwnBorder()) ||  // the C64 tape loader's raster bars
+              state.mode == Mode::Lamp;  // the lamp card: one warm colour, nothing over it
   if (state.mode != Mode::Hourglass && !full) theme::decorate();
   if (ringing && state.mode == Mode::Clock) {
     if ((millis() - ring_start_ms) % RING_HINT_EVERY_MS < RING_HINT_MS)
@@ -1504,6 +1540,7 @@ static uint32_t frameMsBase(Mode m)
   switch (m) {
     case Mode::Clock: return theme::current() == theme::C64 ? 50 : ringing ? 150 : 500;
     case Mode::Alarm: return 500;
+    case Mode::Lamp: return 5000;  // one colour, nothing moves
     case Mode::Radio: return 50;
     case Mode::Assistant: return 50;
     case Mode::Message: return MessageFace_FrameMs();
@@ -1610,6 +1647,28 @@ static void holdAlarm(int x, int y)
   savePrefs();
   state.dirty = true;
   Radio_Beep(1046, 40);
+}
+
+// The lamp card takes no input but a double tap: the screen goes back off. lampTick resets the page to the clock
+// once the screen is off, so the next wake lands there and not on the lamp again.
+static void tapLamp()
+{
+  static uint32_t tap_ms = 0;
+  uint32_t now = millis();
+  if (tap_ms && now - tap_ms < TOUCH_DOUBLE_TAP_MS) {
+    tap_ms = 0;
+    board().setDisplayOn(false);
+  } else {
+    tap_ms = now;
+  }
+}
+
+// The board calls this on the second touch of a double tap on the dark glass: wake straight to the lamp card.
+void Gadget_WakeLamp()
+{
+  state.mode = Mode::Lamp;
+  state.mode_until_ms = 0;
+  state.dirty = true;
 }
 
 static void tapRadio(int x, int y)
@@ -1741,6 +1800,7 @@ void Gadget_Gesture(Gesture g, int x, int y)
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Alarm: tapAlarm(x, y); break;
+        case Mode::Lamp: tapLamp(); break;
         case Mode::Radio: tapRadio(x, y); break;
         case Mode::Assistant:
           if (!AssistantFace_Tap(x, y)) Assistant_Tap();

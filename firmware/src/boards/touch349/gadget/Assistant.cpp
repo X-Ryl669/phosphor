@@ -480,9 +480,9 @@ static const Tool TOOLS[] = {
   { "self.screen.set_theme", "Change the look of the whole device: vfd (fluorescent display), c64, amiga or atari (2600).",
     "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\",\"enum\":[\"vfd\",\"c64\",\"amiga\",\"atari\"]}},\"required\":[\"theme\"]}" },
   { "self.screen.show_page",
-    "Show a page of the device when you have finished speaking: clock, alarm (the three alarms), radio, weather, timer, study (focus timer), "
+    "Show a page of the device when you have finished speaking: clock, alarm (the three alarms), lamp (a warm bedside light), radio, weather, timer, study (focus timer), "
     "move (reminder to get up: 25 min sitting, 5 min walking), hourglass, aquarium, snow, fire (fireplace), sea (lighthouse), wave (ship), lava (lava lamp).",
-    "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"alarm\",\"radio\",\"weather\",\"timer\",\"study\","
+    "{\"type\":\"object\",\"properties\":{\"page\":{\"type\":\"string\",\"enum\":[\"clock\",\"alarm\",\"lamp\",\"radio\",\"weather\",\"timer\",\"study\","
     "\"move\",\"hourglass\",\"aquarium\",\"snow\",\"fire\",\"sea\",\"wave\",\"lava\"]}},\"required\":[\"page\"]}" },
 };
 

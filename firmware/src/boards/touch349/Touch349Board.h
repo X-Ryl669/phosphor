@@ -6,7 +6,8 @@
 // panel. Frames are RGB565 little endian, row major.
 //
 // The bar runs as the retro desk gadget (gadget/Gadget.h): swipe left/right = page, swipe up/down = volume, taps act on
-// the page. The two buttons on the back are the board's own: PWR (GPIO16) tap = screen off/on, hold 3 s = power off on
+// the page. A double tap on the dark glass wakes to the lamp card; a double tap on the lamp card puts the screen off.
+// The two buttons on the back are the board's own: PWR (GPIO16) tap = screen off/on, hold 3 s = power off on
 // battery; BOOT (GPIO0) tap = next brightness step, hold 5 s = Wi-Fi reset; RESET restarts. Either button first stops a
 // ringing alarm. Touch never resets Wi-Fi: a palm resting on the glass must not wipe the setup.
 
@@ -91,6 +92,10 @@ class Touch349Board : public Board {
   // True while touched; x, y in landscape screen coordinates.
   bool readTouch(int &x, int &y);
   void trackGesture(bool down, int x, int y, uint32_t now_ms);
+  // One touch poll: the wake double-tap window, or the gadget's gestures.
+  void pollTouch(uint32_t now_ms);
+  // The wake transition blocks the loop and a double tap's second touch lands inside it: the animation pumps this.
+  void pumpWakeTouch();
   void checkButtons(uint32_t now_ms);
   void stepBrightness();
   void powerOff();
@@ -154,4 +159,6 @@ class Touch349Board : public Board {
   uint32_t touch_down_ms_ = 0;
   bool long_sent_ = false;
   bool down_used_ = false;  // an open app acted on this touch at touch-down (a game): the release is no gesture
+  uint32_t wake_tap_ms_ = 0;  // the touch-down that woke the screen: a second touch within the window goes to the lamp
+  uint32_t wake_lift_ms_ = 0;  // when the waking touch lifted: the second touch must wait out the bounce gap
 };

@@ -60,6 +60,8 @@
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
+#define WAKE_TAP_GAP_MS 60  // the wake double tap's second touch must follow the first lift by at least this: a
+                            // release bounce flickers within ~30 ms of the lift, a double tap does not
 #define TOUCH_POLL_MS 30
 
 #define BUTTON_DEBOUNCE_MS 30
@@ -306,6 +308,7 @@ void Touch349Board::fadeBacklight(int from_pct, int to_pct, int ms)
     float t = 1 - powf(1 - (float)i / steps, 3);
     setDuty(from_pct + (int)lroundf((to_pct - from_pct) * t));
     delay(10);
+    pumpWakeTouch();  // this blocks the loop: keep watching for the double tap's second touch
   }
 }
 
@@ -459,15 +462,17 @@ void Touch349Board::unfold(const uint16_t *to)
 {
   drawLine(anim_, WIDTH, HEIGHT, 6, BG, INK);
   pushAnim(anim_);
-  fadeBacklight(0, lightPct(), 60);
+  fadeBacklight(0, lightPct(), 60);  // pumps the touch poll itself, see pumpWakeTouch
   for (int f = 1; f <= SHRINK_FRAMES; f++) {
     float t = easeOutQuart((float)f / SHRINK_FRAMES);
     drawLine(anim_, WIDTH, HEIGHT, max(6, (int)lroundf(WIDTH * t)), BG, INK);
     pushAnim(anim_);
+    pumpWakeTouch();
   }
   for (int f = SQUEEZE_FRAMES - 1; f >= 1; f--) {
     drawSqueeze(anim_, to, WIDTH, HEIGHT, 1 - easeOutQuart(1 - (float)f / SQUEEZE_FRAMES), BG, INK);
     pushAnim(anim_);
+    pumpWakeTouch();
   }
 }
 
@@ -701,7 +706,8 @@ void Touch349Board::checkButtons(uint32_t now_ms)
   }
 }
 
-// A tap on the glass is reported as a short key press; with the screen off the glass does nothing.
+// The touch poll: with the screen off a touch wakes it, and a second touch within the double-tap window wakes it
+// straight to the lamp card; on, the touches become the gadget's gestures.
 bool Touch349Board::keyDown()
 {
   uint32_t now_ms = millis();
@@ -712,24 +718,52 @@ bool Touch349Board::keyDown()
   }
   if (now_ms - last_poll_ms_ >= TOUCH_POLL_MS) {
     last_poll_ms_ = now_ms;
-    int x = 0, y = 0;
-    bool down = readTouch(x, y);
-    if (!display_on_) {
-      // Not while PWR is still held from switching off, and not in the first two seconds after powerOff: waking would
-      // close the battery latch that the hold just opened, and a hand around the bar touches the glass easily.
-      if (down && !touching_ && !pwr_down_ms_ && (!power_off_ms_ || now_ms - power_off_ms_ > 2000)) {
-        setDisplayOn(true);  // a touch wakes the dark screen, and does nothing else
-      }
-      touching_ = down;
-      touch_x0_ = touch_x_ = -1000;  // the release must not turn into a gesture
-    } else if (touch_x0_ == -1000) {
-      touching_ = down;
-      if (!down) touch_x0_ = 0;
-    } else {
-      trackGesture(down, x, y, now_ms);
-    }
+    pollTouch(now_ms);
   }
   return false;  // the gadget handles touches itself
+}
+
+// One touch poll, from the loop and from the wake transition's pumps: the wake double-tap window, or the
+// gadget's gestures.
+void Touch349Board::pollTouch(uint32_t now_ms)
+{
+  int x = 0, y = 0;
+  bool down = readTouch(x, y);
+  if (!display_on_) {
+    // Not while PWR is still held from switching off, and not in the first two seconds after powerOff: waking would
+    // close the battery latch that the hold just opened, and a hand around the bar touches the glass easily.
+    if (down && !touching_ && !pwr_down_ms_ && (!power_off_ms_ || now_ms - power_off_ms_ > 2000)) {
+      setDisplayOn(true);  // a touch wakes the dark screen; a second one inside the window goes to the lamp
+      wake_tap_ms_ = now_ms;
+      wake_lift_ms_ = 0;
+    }
+    touching_ = down;
+    touch_x0_ = touch_x_ = -1000;  // the release must not turn into a gesture
+  } else if (touch_x0_ == -1000) {
+    touching_ = down;
+    if (!down) {
+      touch_x0_ = 0;
+      wake_lift_ms_ = now_ms;  // the first tap's lift: the second touch must wait out the bounce gap
+    }
+  } else if (down && !touching_ && touch_x0_ == 0 && wake_tap_ms_ && wake_lift_ms_ &&
+             now_ms - wake_lift_ms_ >= WAKE_TAP_GAP_MS &&
+             (int32_t)(now_ms - wake_tap_ms_) < TOUCH_DOUBLE_TAP_MS) {
+    // The second touch of a double tap: straight to the lamp card, this touch is no gesture either.
+    wake_tap_ms_ = 0;
+    Gadget_WakeLamp();
+    touching_ = down;
+    touch_x0_ = touch_x_ = -1000;
+  } else {
+    trackGesture(down, x, y, now_ms);
+  }
+}
+
+// The wake transition blocks the loop for a quarter second, and a double tap's second touch lands inside it: the
+// animation pumps this poll between its frames so the double tap is not swallowed.
+void Touch349Board::pumpWakeTouch()
+{
+  if (!display_on_ || !wake_tap_ms_ || (int32_t)(millis() - wake_tap_ms_) >= TOUCH_DOUBLE_TAP_MS) return;
+  pollTouch(millis());
 }
 
 #endif  // BOARD_TOUCH349
