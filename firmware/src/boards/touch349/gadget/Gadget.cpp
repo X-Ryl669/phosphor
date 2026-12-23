@@ -269,7 +269,7 @@ static bool alarmDay(const Alarm &a, int wd)
 
 // The next alarm that rings: its index, time and how many days ahead, false when none is on. An alarm without days
 // is the once kind: the next time it stands, today or tomorrow (it rings once, then switches itself off). A time the
-// user dismissed does not count: the clock shows the next one that really rings.
+// user dismissed, or that already rang, does not count: the clock shows the next one that really rings.
 static bool alarmNext(int &idx, int &hh, int &mm, int &ahead, int now_min, int y, int m, int d)
 {
   idx = -1;
@@ -285,6 +285,7 @@ static bool alarmNext(int &idx, int &hh, int &mm, int &ahead, int now_min, int y
       if (a.days && !alarmDay(a, (today_wd + k) % 7)) continue;
       if (k == 0 && t < now_min) continue;
       if (a.dismiss_day == dayIdPlus(y, m, d, k) && a.dismiss_min == t) continue;  // dismissed for this time
+      if (a.fired_at == dayIdPlus(y, m, d, k) * 1440 + t) continue;  // already rang for this time
       ahead = k;
       int cand = k * 1440 + t;
       if (cand < best) best = cand, idx = i;
