@@ -1124,12 +1124,14 @@ static void drawAlarm()
   }
   text(status.c_str(), W - 14 - textWidth(status.c_str(), 2), 8, 2, DIM_INK);
 
-  static const char *const CHECK[] = { "....##", "...##.", "##..#.", ".##.#.", "..##.." };
   for (int i = 0; i < 3; i++) {
     const Alarm &a = alarms[i];
     int y = ALARM_ROW_Y + i * ALARM_ROW_H;
     frame(14, y + 3, 24, 24, a.on ? HOT : GHOST);
-    if (a.on) sprite(CHECK, 5, 18, y + 9, 2, HOT);
+    if (a.on) {  // a filled square reads from further away than a tick
+      rect(18, y + 7, 16, 16, HOTH);
+      rect(19, y + 8, 15, 15, HOT);
+    }
     char tbuf[6];
     snprintf(tbuf, sizeof(tbuf), "%02d:%02d", a.h, a.m);
     seg(tbuf, 52, y + 2, 16, 26, 3, 3, a.on ? Ink{ LIT, HALO, GHOST } : Ink{ DIM, NONE, GHOST });
@@ -1138,7 +1140,7 @@ static void drawAlarm()
       bool d = a.days & (1 << j);
       frame(x, y + 4, 56, 22, d ? DIM : GHOST);
       const char *n = alarmDayName(j);
-      text(n, x + 28 - textWidth(n, 2) / 2, y + 11, 2, d ? LIT_INK : GHOST_INK);
+      text(n, x + 28 - textWidth(n, 2) / 2, y + 8, 2, d ? LIT_INK : GHOST_INK);
     }
   }
 }
@@ -1573,7 +1575,8 @@ static void tapClock(int x, int y)
 }
 
 // The alarm card: the box switches an alarm on or off, the time edits it (hours +1, minutes +5, and it goes on),
-// a day box says whether it rings on that day.
+// a day box says whether it rings on that day. A tap is silent (the finger leaves and the number shows); a hold
+// beeps, since the finger sits on the number while it changes.
 static void tapAlarm(int x, int y)
 {
   int i = (y - ALARM_ROW_Y) / ALARM_ROW_H;
@@ -1582,20 +1585,31 @@ static void tapAlarm(int x, int y)
   if (x < 44) {  // the box
     a.on = !a.on;
     a.fired_at = -1;  // switched on at this very minute: it may ring right away
-    Radio_Beep(a.on ? 1046 : 523, 60);
   } else if (x < 150) {  // the time
     if (x < 96) a.h = (a.h + 1) % 24;
     else a.m = (a.m + 5) % 60;
     a.on = true;
-    Radio_Beep(1046, 30);
   } else {  // a day
     int j = (x - 164) / 68;
     if (j < 0 || j > 6) return;
     a.days ^= 1 << j;
-    Radio_Beep(a.days & (1 << j) ? 1046 : 523, 40);
   }
   savePrefs();
   state.dirty = true;
+}
+
+// A hold on the time goes down: hours -1, minutes -5 (a tap goes up). It beeps: the finger covers the digits.
+static void holdAlarm(int x, int y)
+{
+  int i = (y - ALARM_ROW_Y) / ALARM_ROW_H;
+  if (i < 0 || i > 2 || x < 44 || x >= 150) return;  // the time only, not the box or the days
+  Alarm &a = alarms[i];
+  if (x < 96) a.h = (a.h + 23) % 24;
+  else a.m = (a.m + 55) % 60;
+  a.on = true;
+  savePrefs();
+  state.dirty = true;
+  Radio_Beep(1046, 40);
 }
 
 static void tapRadio(int x, int y)
@@ -1717,6 +1731,8 @@ void Gadget_Gesture(Gesture g, int x, int y)
         RadioFace_Hold(x, y);
       } else if (state.mode == Mode::Assistant) {
         Assistant_PressStart();
+      } else if (state.mode == Mode::Alarm) {
+        holdAlarm(x, y);
       } else if (state.mode == Mode::Settings) {
         SettingsUi_Hold();
       }
