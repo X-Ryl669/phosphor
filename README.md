@@ -25,6 +25,15 @@ running, three games and a few small tools. Every page is drawn four times, as a
 > confirmed it yet, so if you run it on a V1, please [open an issue](https://github.com/melihkoray/phosphor/issues) and
 > say how it went. On v2.0.0 the brightness setting has no effect on V2: update.
 
+## Alarm clock improvements by me
+The previous alarm system was limited. This fork adds an Alarm page where you can edit up to 3 alarms (HH:MM) and their respective enabled days (no days = single trigger).
+It also allows to dismiss the alarm 30mn earlier if you wake up before it triggers (click on the DISMISS button in that case).
+It adds the feature to go to sleep by double tapping the screen (on the clock page) (instead of searching the power button during the night ;-)
+Double tap when the screen is off will trigger the lamp page (double tap to go to sleep too), so you have an handy night lamp too.
+I've also added a French translation to the pages.
+And the graphics for the current time is more readable on the clock page (IMHO).
+On the alarm page, tap on the minute or hour to increase, press and hold to decrease the value (instead of tapping 20 times to get back to where you wanted)    
+
 ## Knock on the table to play 21
 
 ![21 against a cartoon dealer, Amiga-style](media/readme/21.gif)
