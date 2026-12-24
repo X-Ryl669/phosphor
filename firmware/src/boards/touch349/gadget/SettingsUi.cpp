@@ -21,7 +21,7 @@ using namespace vfd;
 // Items and texts
 // ---------------------------------------------------------------------------------------------------------------------
 
-enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SAVER, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
+enum Item : uint8_t { THEME, CLOCK, UNITS, LANG, BRIGHT, CITY, CYCLE, HOLIDAYS, NIGHT, SAVER, WAKE, PAGES, HELP, WIFI, ABOUT, ITEM_COUNT };
 
 struct ItemText {
   const char *en, *tr, *it, *fr;                // in the list
@@ -39,6 +39,7 @@ static const ItemText ITEMS[ITEM_COUNT] = {
   { "HOLIDAYS", "YILBAŞI", "FESTE", "FÊTES", "WINTER LIGHTS ON THE SNOW PAGE", "KAR SAYFASINDA YILBAŞI IŞIKLARI", "LUCI DI FESTA NELLA PAGINA NEVE", "LUMIÈRES DE FÊTE SUR LA PAGE NEIGE" },
   { "NIGHT DIM", "GECE KISMA", "NOTTURNO", "VEILLE NUIT", "SCREEN DIMS AT NIGHT", "EKRAN GECE KISILIR", "SCHERMO PIÙ SCURO DI NOTTE", "ÉCRAN PLUS SOMBRE LA NUIT" },
   { "BATTERY", "PİL", "BATTERIA", "BATTERIE", "SAVER: LESS LIGHT, SLOWER SCENES", "TASARRUF: AZ IŞIK, YAVAŞ SAHNE", "RISPARMIO: MENO LUCE, SCENE LENTE", "ÉCONOMIE : MOINS DE LUMIÈRE, SCÈNES PLUS LENTES" },
+  { "WAKE PAGE", "UYANIŞ SAYFASI", "RIAVVIO", "RÉVEIL", "PAGE SHOWN WHEN WAKING UP", "UYANIŞTA GÖSTERİLEN SAYFA", "PAGINA MOSTRATA AL RISVEGLIO", "PAGE AFFICHÉE AU RÉVEIL" },
   { "PAGES", "SAYFALAR", "PAGINE", "PAGES", "TAP THE NAME: SHOW OR HIDE", "İSME DOKUN: GÖSTER YA DA GİZLE", "TOCCA IL NOME: MOSTRA/NASCONDI", "TOUCHEZ LE NOM : MONTRER/CACHER" },
   { "HELP", "YARDIM", "AIUTO", "AIDE", nullptr, nullptr, nullptr, nullptr },
   { "WI-FI", "WI-FI", "WI-FI", "WI-FI", nullptr, nullptr, nullptr, nullptr },
@@ -372,6 +373,15 @@ static void change(int dir)
     case HOLIDAYS: SettingsUi_SetHolidays((xmasMode() + dir + 3) % 3); break;
     case NIGHT: apply((String("night=") + (settings::nightMode() + dir + settings::NIGHT_MODES) % settings::NIGHT_MODES + "\n").c_str()); break;
     case SAVER: apply((String("saver=") + ((int)settings::saver() + dir + settings::SAVER_MODES) % settings::SAVER_MODES + "\n").c_str()); break;
+    case WAKE: {
+      String w = settings::wakePage();
+      int n = Gadget_WakeCount(), pos = 0;  // 0 = dynamic, then the cards in ring order, alarm and lamp last
+      for (int k = 0; k < n; k++)
+        if (w == Gadget_WakeKey(k)) pos = k + 1;
+      pos = (pos + dir + n + 1) % (n + 1);
+      apply((String("wake=") + (pos ? Gadget_WakeKey(pos - 1) : "dynamic") + "\n").c_str());
+      break;
+    }
     case PAGES: page_sel = (page_sel + dir + Gadget_PageCount()) % Gadget_PageCount(); break;
     case HELP: help_page = (help_page + dir + HELP_COUNT) % HELP_COUNT; break;
     default: return;
@@ -499,6 +509,17 @@ static void drawValue()
       static const char *const FR[] = { "SOUS 20 %", "TOUJOURS", "OFF" };
       value = L(EN[(int)settings::saver()], TR[(int)settings::saver()], IT[(int)settings::saver()], FR[(int)settings::saver()]);
       if (settings::saver() == settings::Saver::Low) note = L("UNTIL IT IS CHARGED", "ŞARJ OLANA KADAR", "FINCHÉ NON È CARICA", "JUSQU'À CE QU'ELLE SOIT CHARGÉE");
+      break;
+    }
+    case WAKE: {
+      String w = settings::wakePage();
+      int n = Gadget_WakeCount();
+      if (w == "dynamic") value = L("DYNAMIC", "DİNAMİK", "DINAMICO", "DYNAMIQUE");
+      else {
+        for (int k = 0; k < n; k++)
+          if (w == Gadget_WakeKey(k)) { value = Gadget_WakeName(k); break; }
+        if (!value.length()) value = w;
+      }
       break;
     }
     default: break;

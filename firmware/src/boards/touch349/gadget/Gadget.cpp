@@ -1582,6 +1582,17 @@ static void goPage(int dir)
   state.dirty = true;
 }
 
+// The page a key names: a ring page, or the alarm and the lamp outside the ring. False for an unknown key.
+static bool pageByKey(const String &key, Mode &m)
+{
+  for (const PageInfo &p : PAGES) {
+    if (key == p.key) { m = p.mode; return true; }
+  }
+  if (key == "alarm") { m = Mode::Alarm; return true; }
+  if (key == "lamp") { m = Mode::Lamp; return true; }
+  return false;
+}
+
 static void changeVolume(int delta)
 {
   Radio_SetVolume(Radio_Volume() + delta);
@@ -1675,6 +1686,37 @@ void Gadget_WakeLamp()
   state.mode = Mode::Lamp;
   state.mode_until_ms = 0;
   state.dirty = true;
+}
+
+// The board turns the screen on: the wake setting picks the page ("dynamic" keeps the one that was up). The alarm,
+// the egg timer, the move reminder and the double-tap wake set their page after this call and win.
+void Gadget_WakeResume()
+{
+  Mode m;
+  if (!pageByKey(settings::wakePage(), m)) return;
+  state.mode = m;
+  state.mode_until_ms = 0;
+  state.dirty = true;
+}
+
+// The pages the wake setting can name: the ring pages in ring order, then the alarm and the lamp. "dynamic", the
+// default, is not among them: it resumes to the page that was up when the screen went off.
+int Gadget_WakeCount() { return PAGE_COUNT + 2; }
+
+const char *Gadget_WakeKey(int i)
+{
+  if (i >= 0 && i < PAGE_COUNT) return PAGES[i].key;
+  if (i == PAGE_COUNT) return "alarm";
+  if (i == PAGE_COUNT + 1) return "lamp";
+  return "";
+}
+
+const char *Gadget_WakeName(int i)
+{
+  if (i >= 0 && i < PAGE_COUNT) return L(PAGES[i].en, PAGES[i].tr, PAGES[i].it, PAGES[i].fr);
+  if (i == PAGE_COUNT) return L("ALARM", "ALARM", "SVEGLIA", "RÉVEIL");
+  if (i == PAGE_COUNT + 1) return L("LAMP", "LAMBA", "LAMPADA", "LAMPE");
+  return "";
 }
 
 static void tapRadio(int x, int y)
@@ -1941,22 +1983,11 @@ String Gadget_Command(const String &name, const String &arg)
     } else if (arg.length()) {
       eggSet(arg.toInt());  // seconds
     }
-  } else if (name == "page") {  // a ring page by key (clock, radio, weather, ...)
-    bool found = false;
-    for (const PageInfo &p : PAGES) {
-      if (arg == p.key) {
-        state.mode = p.mode;
-        state.mode_until_ms = 0;
-        found = true;
-      }
-    }
-    // the alarm and the lamp are not in the ring, but they can still be shown from here
-    if (!found && (arg == "alarm" || arg == "lamp")) {
-      state.mode = arg == "alarm" ? Mode::Alarm : Mode::Lamp;
-      state.mode_until_ms = 0;
-      found = true;
-    }
-    if (!found) return "{\"error\":\"unknown page\"}";
+  } else if (name == "page") {  // a page by key: the ring pages (clock, radio, weather, ...), plus the alarm and the lamp
+    Mode m;
+    if (!pageByKey(arg, m)) return "{\"error\":\"unknown page\"}";
+    state.mode = m;
+    state.mode_until_ms = 0;
   } else if (name == "theme") {
     // the whole look: vfd | c64 | amiga | atari (or 0..3), empty = next; "natural" / "themed" = scene colors
     if (arg == "natural" || arg == "themed") {

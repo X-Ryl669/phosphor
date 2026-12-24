@@ -16,6 +16,8 @@
 //                           the first alarm of the alarm card, then unused (the card keeps its own days)
 //   focus=25  short=5  long=15   pomodoro minutes
 //   hide=radio,snow         pages left out of the swipe ring (clock and settings cannot be hidden)
+//   wake=dynamic            page shown when the screen wakes: dynamic (the page that was up) or a page key
+//                           (clock, radio, ..., alarm, lamp)
 //   group=80S|80s           radio button label (up to 6 letters) | full genre name; order = button order
 //   station=0|Heart 80s|http://...   group index | name | stream URL (MP3 or AAC over HTTP/HTTPS)
 //   assist=kitt             assistant look: kitt (voice box and scanner) | bot (a face)
@@ -67,6 +69,8 @@ String city();
 // Pages hidden from the ring, by page key ("radio", "snow", ...), as the comma list of the file.
 bool pageHidden(const char *key);
 String hiddenPages();
+// The page the screen wakes on: "dynamic" (the page that was up) or a page key.
+String wakePage();
 float lat();
 float lon();
 int focusMin();

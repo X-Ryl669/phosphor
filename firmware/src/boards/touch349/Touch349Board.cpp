@@ -370,6 +370,8 @@ void Touch349Board::setDisplayOn(bool on)
     display_on_ = true;
     unfold_next_ = true;
     state.dirty = true;
+    Gadget_WakeResume();  // the wake setting picks the page; the alarm, the egg timer, the move reminder and the
+                          // double-tap wake set theirs after this call and win
     return;
   }
   if (shown_ && anim_) {

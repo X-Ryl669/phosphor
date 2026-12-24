@@ -23,6 +23,7 @@ struct Values {
   int saver = 0;  // a Saver value
   uint8_t days = 0;  // alarm days, bit 0 = Monday
   String hide;    // comma list of hidden page keys
+  String wake = "dynamic";  // page the screen wakes on: "dynamic" or a page key
   bool assist_bot = false;  // assistant visual: KITT voice box or the bot face
   bool talk_chat = false;   // assistant: one question per turn, or a conversation that goes on
   bool press_tap = false;   // assistant: a tap starts, or the finger is held
@@ -76,6 +77,7 @@ static String serialize(const Values &v)
     if (v.days >> d & 1) out += char('1' + d);
   out += "\n";
   out += "hide=" + v.hide + "\n";
+  out += "wake=" + v.wake + "\n";
   out += "focus=" + String(v.focus) + "\n";
   out += "short=" + String(v.short_b) + "\n";
   out += "long=" + String(v.long_b) + "\n";
@@ -121,6 +123,11 @@ static bool parse(const String &body, Values &v, String &err)
       val.trim();
       val.toLowerCase();
       v.hide = clean(val, 120);
+    }
+    else if (k == "wake") {
+      v.wake = clean(val, 16);
+      v.wake.toLowerCase();
+      if (!v.wake.length()) v.wake = "dynamic";
     }
     else if (k == "focus") v.focus = val.toInt();
     else if (k == "short") v.short_b = val.toInt();
@@ -285,6 +292,7 @@ bool nightWindow(int mode, int &start_min, int &end_min)
 }
 String city() { return cur.city; }
 String hiddenPages() { return cur.hide; }
+String wakePage() { return cur.wake; }
 bool pageHidden(const char *key)
 {
   int n = strlen(key), i = 0;

@@ -25,6 +25,12 @@ uint32_t Gadget_FrameMs(Mode m);
 void Gadget_Gesture(Gesture g, int x, int y);
 // The second touch of a double tap on the dark glass: the board has woken the screen, go straight to the lamp card.
 void Gadget_WakeLamp();
+// The board turns the screen on: resume to the page the wake setting names ("dynamic" keeps the one that was up).
+void Gadget_WakeResume();
+// The pages the wake setting can name: the ring pages in ring order, then the alarm and the lamp.
+int Gadget_WakeCount();
+const char *Gadget_WakeKey(int i);
+const char *Gadget_WakeName(int i);  // in the settings language
 // A finger just touched down (before any gesture is known). True = an open app (a game) acts on it right now: the board
 // then sends no tap, swipe or vertical swipe for this touch, only a LongPress if the finger stays.
 bool Gadget_TouchDown(int x, int y);

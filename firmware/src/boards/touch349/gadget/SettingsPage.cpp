@@ -96,7 +96,10 @@ button.warn:hover { border-color: var(--hot); color: var(--hot); }
         <div class="seg" id="night"><button data-v="0">Off</button><button data-v="1">22:00-07:00</button><button data-v="2">23:00-07:00</button><button data-v="3">00:00-08:00</button></div></div>
       <div class="shrink"><label id="t-saver">Battery saver (less light, slower scenes)</label>
         <div class="seg" id="saver"><button data-v="0" id="t-saver-low">Below 20%</button><button data-v="1" id="t-saver-on">On</button><button data-v="2" id="t-saver-off">Off</button></div></div>
+      <div class="shrink"><label id="t-wake">Wake page</label>
+        <select id="wake"></select></div>
     </div>
+    <p class="hint" id="t-wake-hint">Dynamic: the screen comes back on the page that was up when it went off. Pick a page to always wake on it.</p>
   </section>
 
   <section>
@@ -170,6 +173,7 @@ let S = { city: '', lat: 0, lon: 0, lang: 'en', h24: '1', unit: 'c', night: '0',
 const TR = {
   't-title': 'Ayarlar', 't-sub': 'Kaydet’e basınca cihazda hemen geçerli olur.', 't-loc': 'Konum', 't-now': 'Hava ve saat:',
   't-disp': 'Ekran', 't-lang': 'Dil', 't-clock': 'Saat', 't-unit': 'Sıcaklık', 't-night': 'Gece kısma (ekran %15)', 't-saver': 'Pil tasarrufu (az ışık, yavaş sahneler)', 't-saver-low': '%20 altında', 't-saver-on': 'Açık', 't-saver-off': 'Kapalı',
+  't-wake': 'Uyanış sayfası', 't-wake-hint': 'Dinamik: ekran, kapandığındaki sayfada geri gelir. Her zaman uyanmak için bir sayfa seçin.',
   't-pages': 'Sayfalar', 't-pages-hint': 'Cihazda kaydırarak gezdiğin sayfalar. İstemediklerinin işaretini kaldır; saat ve bu ayar sayfası hep kalır.', 't-pomo': 'Odak sayacı (dakika)', 't-focus': 'Odak',
   't-short': 'Kısa mola', 't-long': 'Uzun mola', 't-radio': 'Radyo',
   't-radio-hint': 'Her grup radyo ekranında bir buton (en çok 7). Aynı butona tekrar dokununca gruptaki sonraki istasyona geçer.',
@@ -179,6 +183,7 @@ const TR = {
 const IT = {
   't-title': 'Impostazioni', 't-sub': 'Le modifiche valgono sul dispositivo appena premi Salva.', 't-loc': 'Posizione', 't-now': 'Meteo e ora per',
   't-disp': 'Schermo', 't-lang': 'Lingua', 't-clock': 'Orologio', 't-unit': 'Temperatura', 't-night': 'Notturno (schermo al 15%)', 't-saver': 'Risparmio batteria (meno luce, scene più lente)', 't-saver-low': 'Sotto il 20%', 't-saver-on': 'Sempre', 't-saver-off': 'Spento',
+  't-wake': 'Risveglio', 't-wake-hint': 'Dinamico: lo schermo torna sulla pagina in cui era quando si è spento. Scegli una pagina su cui svegliarti sempre.',
   't-pages': 'Pagine', 't-pages-hint': 'Le pagine che scorri sul dispositivo. Togli la spunta a quelle che non vuoi; l’orologio e questa pagina di impostazioni restano sempre.', 't-pomo': 'Timer focus (minuti)', 't-focus': 'Focus',
   't-short': 'Pausa breve', 't-long': 'Pausa lunga', 't-radio': 'Radio',
   't-radio-hint': 'Ogni gruppo è un pulsante nella schermata radio (fino a 7). Toccando di nuovo un pulsante passi alla stazione successiva del gruppo.',
@@ -188,6 +193,7 @@ const IT = {
 const FR = {
   't-title': 'Paramètres', 't-sub': 'Les modifications s’appliquent sur l’appareil dès que vous appuyez sur Enregistrer.', 't-loc': 'Position', 't-now': 'Météo et heure pour',
   't-disp': 'Écran', 't-lang': 'Langue', 't-clock': 'Horloge', 't-unit': 'Température', 't-night': 'Veille nocturne (écran à 15 %)', 't-saver': 'Économie de batterie (moins de lumière, scènes plus lentes)', 't-saver-low': 'Sous 20 %', 't-saver-on': 'Toujours', 't-saver-off': 'Jamais',
+  't-wake': 'Réveil', 't-wake-hint': 'Dynamique : l’écran revient sur la page où il s’est éteint. Choisissez une page pour toujours vous réveiller dessus.',
   't-pages': 'Pages', 't-pages-hint': 'Les pages que vous parcourez sur l’appareil. Décochez celles que vous ne voulez pas ; l’horloge et cette page de paramètres restent toujours.', 't-pomo': 'Minuteur focus (minutes)', 't-focus': 'Focus',
   't-short': 'Pause courte', 't-long': 'Pause longue', 't-radio': 'Radio',
   't-radio-hint': 'Chaque groupe est un bouton sur l’écran radio (jusqu’à 7). En retouchant un bouton, vous passez à la station suivante du groupe.',
@@ -224,7 +230,7 @@ function parse(text) {
   return s;
 }
 function serialize() {
-  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsaver=${S.saver || 0}\nhide=${S.hide || ''}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\nassist=${S.assist || 'kitt'}\ntalk=${S.talk || 'single'}\npress=${S.press || 'hold'}\nota=${$('#ota').value.trim() || 'https://api.tenclass.net/xiaozhi/ota/'}\n`;
+  let t = `city=${S.city}\nlat=${S.lat}\nlon=${S.lon}\nlang=${S.lang}\nh24=${S.h24}\nunit=${S.unit}\nnight=${S.night || 0}\nsaver=${S.saver || 0}\nhide=${S.hide || ''}\nwake=${S.wake || 'dynamic'}\nfocus=${$('#focus').value}\nshort=${$('#short').value}\nlong=${$('#long').value}\nassist=${S.assist || 'kitt'}\ntalk=${S.talk || 'single'}\npress=${S.press || 'hold'}\nota=${$('#ota').value.trim() || 'https://api.tenclass.net/xiaozhi/ota/'}\n`;
   S.groups.forEach(g => t += `group=${g.key}|${g.name}\n`);
   S.stations.forEach(s => t += `station=${s.g}|${s.name}|${s.url}\n`);
   return t;
@@ -260,6 +266,7 @@ function render() {
   seg('press', S.press || 'hold', v => { S.press = v; render(); dirty(); });
   if (document.activeElement !== $('#ota')) $('#ota').value = S.ota || '';
   seg('saver', String(S.saver || '0'), v => { S.saver = v; render(); dirty(); });
+  fillWake();
   renderPages();
   texts();
   const box = $('#groups'); box.innerHTML = '';
@@ -295,6 +302,18 @@ const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 'Horloge', 1], ['radio', '
   ['aquarium', 'Fish tank', 'Akvaryum', 'Acquario', 'Bassin'], ['snow', 'Snow', 'Kar', 'Neve', 'Neige'], ['fire', 'Fireplace', 'Şömine', 'Camino', 'Cheminée'],
   ['sea', 'Lighthouse', 'Fener', 'Faro', 'Phare'], ['wave', 'Ship', 'Gemi', 'Nave', 'Navire'], ['lava', 'Lava lamp', 'Lav lambası', 'Lampada lava', 'Lampe lava'],
   ['tools', 'Tools', 'Araçlar', 'Strumenti', 'Outils'], ['play', 'Play', 'Oyun', 'Giochi', 'Jeux'], ['settings', 'Settings', 'Ayarlar', 'Impostazioni', 'Paramètres', 1]];
+const WAKE = [['dynamic', 'Dynamic', 'Dinamik', 'Dinamico', 'Dynamique'], ...PAGES.map(p => [p[0], p[1], p[2], p[3], p[4]]),
+  ['alarm', 'Alarm', 'Alarm', 'Sveglia', 'Réveil'], ['lamp', 'Lamp', 'Lamba', 'Lampada', 'Lampe']];
+function fillWake() {
+  const sel = $('#wake'), cur = S.wake || 'dynamic';
+  sel.innerHTML = '';
+  WAKE.forEach(([key, en, tr, it, fr]) => {
+    const o = document.createElement('option'); o.value = key;
+    o.textContent = S.lang === 'tr' ? tr : S.lang === 'it' ? it : S.lang === 'fr' ? fr : en;
+    sel.appendChild(o);
+  });
+  sel.value = WAKE.some(x => x[0] === cur) ? cur : 'dynamic';
+}
 function renderPages() {
   const hidden = new Set((S.hide || '').split(',').filter(Boolean)), box = $('#pages');
   box.innerHTML = '';
@@ -397,6 +416,7 @@ $('#st-add').onclick = () => {
 };
 $('#add-group').onclick = () => { if (S.groups.length < 7) { S.groups.push({ key: 'NEW', name: 'New' }); render(); dirty(); } };
 ['focus', 'short', 'long'].forEach(id => $('#' + id).oninput = dirty);
+$('#wake').onchange = () => { S.wake = $('#wake').value; dirty(); };
 $('#ota').oninput = () => { S.ota = $('#ota').value; dirty(); };
 $('#ota-def').onclick = () => { S.ota = $('#ota').value = 'https://api.tenclass.net/xiaozhi/ota/'; dirty(); };
 
