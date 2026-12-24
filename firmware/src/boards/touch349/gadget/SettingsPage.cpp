@@ -290,7 +290,7 @@ function render() {
   $('#add-group').disabled = S.groups.length >= 7;
   fillGroupSelect();
 }
-const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 'Horloge', 1], ['alarm', 'Alarm', 'Alarm', 'Sveglia', 'Réveil', 1], ['lamp', 'Lamp', 'Lamba', 'Lampada', 'Lampe', 1], ['radio', 'Radio', 'Radyo', 'Radio', 'Radio'], ['assistant', 'Assistant', 'Asistan', 'Assistente', 'Assistant'], ['weather', 'Weather', 'Hava durumu', 'Meteo', 'Météo'],
+const PAGES = [['clock', 'Clock', 'Saat', 'Orologio', 'Horloge', 1], ['radio', 'Radio', 'Radyo', 'Radio', 'Radio'], ['assistant', 'Assistant', 'Asistan', 'Assistente', 'Assistant'], ['weather', 'Weather', 'Hava durumu', 'Meteo', 'Météo'],
   ['timer', 'Timer', 'Sayaç', 'Timer', 'Minuteur'], ['study', 'Focus', 'Odak', 'Focus', 'Focus'], ['move', 'Move', 'Hareket', 'Movimento', 'Mouvement'], ['hourglass', 'Hourglass', 'Kum saati', 'Clessidra', 'Sablier'],
   ['aquarium', 'Fish tank', 'Akvaryum', 'Acquario', 'Bassin'], ['snow', 'Snow', 'Kar', 'Neve', 'Neige'], ['fire', 'Fireplace', 'Şömine', 'Camino', 'Cheminée'],
   ['sea', 'Lighthouse', 'Fener', 'Faro', 'Phare'], ['wave', 'Ship', 'Gemi', 'Nave', 'Navire'], ['lava', 'Lava lamp', 'Lav lambası', 'Lampada lava', 'Lampe lava'],

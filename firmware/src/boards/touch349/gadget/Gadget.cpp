@@ -43,7 +43,8 @@ using namespace vfd;
 
 static Preferences prefs;
 
-// The swipe ring, in order. The key is what "hide=" in the settings file and the web page use.
+// The swipe ring, in order. The key is what "hide=" in the settings file and the web page use. The alarm and the lamp
+// are not in the ring: the bell tap on the clock and the double-tap wake open them, and a swipe leaves them for the clock.
 struct PageInfo {
   Mode mode;
   const char *key, *en, *tr, *it, *fr;
@@ -51,8 +52,6 @@ struct PageInfo {
 };
 static const PageInfo PAGES[] = {
   { Mode::Clock, "clock", "CLOCK", "SAAT", "OROLOGIO", "HORLOGE", false },
-  { Mode::Alarm, "alarm", "ALARM", "ALARM", "SVEGLIA", "RÉVEIL", false },
-  { Mode::Lamp, "lamp", "LAMP", "LAMBA", "LAMPADA", "LAMPE", false },
   { Mode::Radio, "radio", "RADIO", "RADYO", "RADIO", "RADIO", true },
   { Mode::Assistant, "assistant", "ASSISTANT", "ASİSTAN", "ASSISTENTE", "ASSISTANT", true },
   { Mode::Weather, "weather", "WEATHER", "HAVA DURUMU", "METEO", "MÉTÉO", true },
@@ -1563,6 +1562,13 @@ static uint32_t frameMsBase(Mode m)
 
 static void goPage(int dir)
 {
+  // The alarm and the lamp sit outside the ring: a swipe leaves them for the clock.
+  if (state.mode == Mode::Alarm || state.mode == Mode::Lamp) {
+    state.mode = Mode::Clock;
+    state.mode_until_ms = 0;
+    state.dirty = true;
+    return;
+  }
   int idx = 0;
   for (int i = 0; i < PAGE_COUNT; i++) {
     if (PAGES[i].mode == state.mode) idx = i;
@@ -1943,6 +1949,12 @@ String Gadget_Command(const String &name, const String &arg)
         state.mode_until_ms = 0;
         found = true;
       }
+    }
+    // the alarm and the lamp are not in the ring, but they can still be shown from here
+    if (!found && (arg == "alarm" || arg == "lamp")) {
+      state.mode = arg == "alarm" ? Mode::Alarm : Mode::Lamp;
+      state.mode_until_ms = 0;
+      found = true;
     }
     if (!found) return "{\"error\":\"unknown page\"}";
   } else if (name == "theme") {
