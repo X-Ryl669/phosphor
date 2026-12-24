@@ -161,4 +161,5 @@ class Touch349Board : public Board {
   bool down_used_ = false;  // an open app acted on this touch at touch-down (a game): the release is no gesture
   uint32_t wake_tap_ms_ = 0;  // the touch-down that woke the screen: a second touch within the window goes to the lamp
   uint32_t wake_lift_ms_ = 0;  // when the waking touch lifted: the second touch must wait out the bounce gap
+  uint32_t last_tap_ms_ = 0;   // last tap release with the screen on: a second tap within the window turns the screen off
 };

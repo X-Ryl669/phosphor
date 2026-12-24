@@ -11,7 +11,7 @@
 enum class Gesture { Tap, LongPress, SwipeLeft, SwipeRight, SwipeUp, SwipeDown };
 
 // Two touches closer together than this are one double tap: on the dark glass it wakes straight to the lamp card,
-// on the lamp card it puts the screen back off. (The physical key has its own DOUBLE_TAP_MS in firmware.ino.)
+// on any card with the screen on it puts the screen off. (The physical key has its own DOUBLE_TAP_MS in firmware.ino.)
 constexpr uint32_t TOUCH_DOUBLE_TAP_MS = 500;
 
 void Gadget_Begin(uint16_t *canvas, I2cMasterBus *bus, void (*amp)(bool on));
@@ -23,6 +23,10 @@ void Gadget_Render(const DateTime &now);
 // Redraw period of the current page, 0 = only when something changes.
 uint32_t Gadget_FrameMs(Mode m);
 void Gadget_Gesture(Gesture g, int x, int y);
+// A tap that lands on an action marks itself consumed: two action taps in a row are an action sequence (tapping +1 h
+// again), not the double tap that switches the screen off. The board reads this after every tap gesture.
+void Gadget_MarkTapConsumed();
+bool Gadget_TapConsumed();
 // The second touch of a double tap on the dark glass: the board has woken the screen, go straight to the lamp card.
 void Gadget_WakeLamp();
 // The board turns the screen on: resume to the page the wake setting names ("dynamic" keeps the one that was up).

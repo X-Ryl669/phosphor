@@ -630,11 +630,13 @@ void SettingsUi_Tap(int x, int y)
   if (x < DIV_X + 8) {
     int r = constrain((y - ROW_Y + ROW_H / 4) / ROW_H, 0, ROWS - 1);
     sel = listTop() + r;
+    Gadget_MarkTapConsumed();  // picking a row
     return;
   }
-  if (sel == WIFI || sel == ABOUT) return;
+  if (sel == WIFI || sel == ABOUT) return;  // nothing there: the tap stays idle
   if (sel == HELP) {
     change(x < (PX0 + PX1) / 2 ? -1 : 1);
+    Gadget_MarkTapConsumed();
     return;
   }
   if (x < ZONE_L) change(-1);
@@ -642,6 +644,7 @@ void SettingsUi_Tap(int x, int y)
   else if (sel == CITY) startLookup();
   else if (sel == PAGES) Gadget_PageSetShown(page_sel, !Gadget_PageShown(page_sel));
   else change(1);
+  Gadget_MarkTapConsumed();
 }
 
 #endif

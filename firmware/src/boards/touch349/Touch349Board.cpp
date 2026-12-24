@@ -60,8 +60,8 @@
 #define SWIPE_MIN_PX 50
 #define VSWIPE_MIN_PX 34
 #define LONG_PRESS_MS 700
-#define WAKE_TAP_GAP_MS 60  // the wake double tap's second touch must follow the first lift by at least this: a
-                            // release bounce flickers within ~30 ms of the lift, a double tap does not
+#define TAP_GAP_MS 60  // the second touch or tap of a double tap must follow the first lift or release by at least
+                       // this: a release bounce flickers within ~30 ms, a double tap does not
 #define TOUCH_POLL_MS 30
 
 #define BUTTON_DEBOUNCE_MS 30
@@ -364,6 +364,7 @@ void Touch349Board::setDisplayOn(bool on)
     return;
   }
   level_until_ms_ = 0;
+  last_tap_ms_ = 0;  // a tap from before the switch must not count as the first of a double tap after it
   if (on) {
     setPowerLatch(true);  // PWR hold may have opened it
     power_off_ms_ = 0;
@@ -644,12 +645,23 @@ void Touch349Board::trackGesture(bool down, int x, int y, uint32_t now_ms)
     int dx = touch_x_ - touch_x0_, dy = touch_y_ - touch_y0_;
     if (long_sent_ || down_used_) {
       // already acted (the hold, or the app at touch-down)
+      last_tap_ms_ = 0;
     } else if (abs(dx) >= SWIPE_MIN_PX && abs(dx) > abs(dy) * 6 / 5) {
+      last_tap_ms_ = 0;
       Gadget_Gesture(dx < 0 ? Gesture::SwipeLeft : Gesture::SwipeRight, touch_x0_, touch_y0_);
     } else if (abs(dy) >= VSWIPE_MIN_PX && abs(dy) > abs(dx)) {
+      last_tap_ms_ = 0;
       Gadget_Gesture(dy < 0 ? Gesture::SwipeUp : Gesture::SwipeDown, touch_x0_, touch_y0_);
+    } else if (last_tap_ms_ && now_ms - last_tap_ms_ >= TAP_GAP_MS &&
+               now_ms - last_tap_ms_ < TOUCH_DOUBLE_TAP_MS) {
+      // The second tap of a double tap: the screen goes off, and this tap is no gesture
+      last_tap_ms_ = 0;
+      setDisplayOn(false);
     } else {
       Gadget_Gesture(Gesture::Tap, touch_x0_, touch_y0_);
+      // A tap that landed on an action consumed itself: it does not open the double-tap window. Two taps that
+      // landed on nothing in a row are the double tap that switches the screen off.
+      last_tap_ms_ = Gadget_TapConsumed() ? 0 : now_ms;
     }
   }
   touching_ = down;
@@ -748,7 +760,7 @@ void Touch349Board::pollTouch(uint32_t now_ms)
       wake_lift_ms_ = now_ms;  // the first tap's lift: the second touch must wait out the bounce gap
     }
   } else if (down && !touching_ && touch_x0_ == 0 && wake_tap_ms_ && wake_lift_ms_ &&
-             now_ms - wake_lift_ms_ >= WAKE_TAP_GAP_MS &&
+             now_ms - wake_lift_ms_ >= TAP_GAP_MS &&
              (int32_t)(now_ms - wake_tap_ms_) < TOUCH_DOUBLE_TAP_MS) {
     // The second touch of a double tap: straight to the lamp card, this touch is no gesture either.
     wake_tap_ms_ = 0;

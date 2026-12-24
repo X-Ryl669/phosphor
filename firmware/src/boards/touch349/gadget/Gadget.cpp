@@ -1612,20 +1612,29 @@ static void snoozeBanner()
 }
 
 // The bell and the time under it: a tap opens the alarm card (a snooze keeps its tap: only a hold ends it).
+// Did the last tap land on an action? A tap that acts consumes itself, so two action taps in a row are a sequence
+// (tapping +1 h again), not the double tap that switches the screen off; two taps that landed on nothing are that.
+static bool g_tap_consumed = false;
+void Gadget_MarkTapConsumed() { g_tap_consumed = true; }
+bool Gadget_TapConsumed() { return g_tap_consumed; }
+
 static void tapClock(int x, int y)
 {
   if (x < 480 || y < 88) return;
   if (snoozed) {
     snoozeBanner();
+    Gadget_MarkTapConsumed();
     return;
   }
   if (dismissOffer() && x >= 526 && y < 118) {  // the button: this alarm stays quiet this time
     dismissNextAlarm();
+    Gadget_MarkTapConsumed();
     return;
   }
   state.mode = Mode::Alarm;
   state.mode_until_ms = 0;
   Radio_Beep(880, 50);
+  Gadget_MarkTapConsumed();
 }
 
 // The alarm card: the box switches an alarm on or off, the time edits it (hours +1, minutes +5, and it goes on),
@@ -1648,6 +1657,7 @@ static void tapAlarm(int x, int y)
     if (j < 0 || j > 6) return;
     a.days ^= 1 << j;
   }
+  Gadget_MarkTapConsumed();
   savePrefs();
   state.dirty = true;
 }
@@ -1664,20 +1674,6 @@ static void holdAlarm(int x, int y)
   savePrefs();
   state.dirty = true;
   Radio_Beep(1046, 40);
-}
-
-// The lamp card takes no input but a double tap: the screen goes back off. lampTick resets the page to the clock
-// once the screen is off, so the next wake lands there and not on the lamp again.
-static void tapLamp()
-{
-  static uint32_t tap_ms = 0;
-  uint32_t now = millis();
-  if (tap_ms && now - tap_ms < TOUCH_DOUBLE_TAP_MS) {
-    tap_ms = 0;
-    board().setDisplayOn(false);
-  } else {
-    tap_ms = now;
-  }
 }
 
 // The board calls this on the second touch of a double tap on the dark glass: wake straight to the lamp card.
@@ -1742,6 +1738,7 @@ static void tapRadio(int x, int y)
     Radio_Toggle();
   }
   prefs.putUChar("st2", Radio_Station());
+  Gadget_MarkTapConsumed();
 }
 
 static void tapTimer(int x, int y)
@@ -1757,6 +1754,7 @@ static void tapTimer(int x, int y)
   } else {
     timerStartPause();
   }
+  Gadget_MarkTapConsumed();
 }
 
 bool Gadget_TouchDown(int x, int y)
@@ -1845,26 +1843,28 @@ void Gadget_Gesture(Gesture g, int x, int y)
       }
       break;
     case Gesture::Tap:
+      g_tap_consumed = false;  // this tap starts un-consumed; the paths that act mark it
       switch (state.mode) {
         case Mode::Clock: tapClock(x, y); break;
         case Mode::Alarm: tapAlarm(x, y); break;
-        case Mode::Lamp: tapLamp(); break;
         case Mode::Radio: tapRadio(x, y); break;
         case Mode::Assistant:
           if (!AssistantFace_Tap(x, y)) Assistant_Tap();
+          Gadget_MarkTapConsumed();
           break;
         case Mode::Weather:  // the next days for 12 s; a second tap goes back
           forecast_until = forecast_until && (int32_t)(millis() - forecast_until) < 0 ? 0 : millis() + 12000;
+          Gadget_MarkTapConsumed();
           break;
-        case Mode::Aquarium: Fishtank_Feed(x); break;
-        case Mode::Snow: Snowglobe_Tap(x, y); break;
-        case Mode::Fire: Fireplace_Tap(x, y); break;
-        case Mode::Sea: Seaside_Tap(x, y); break;
-        case Mode::Study: Study_Tap(); break;
-        case Mode::Move: Move_Tap(); break;
-        case Mode::Wave: Wave_Tap(x); break;
-        case Mode::Lava: Lava_Tap(); break;
-        case Mode::Hourglass: Hourglass_Tap(); break;
+        case Mode::Aquarium: Fishtank_Feed(x); Gadget_MarkTapConsumed(); break;
+        case Mode::Snow: Snowglobe_Tap(x, y); Gadget_MarkTapConsumed(); break;
+        case Mode::Fire: Fireplace_Tap(x, y); Gadget_MarkTapConsumed(); break;
+        case Mode::Sea: Seaside_Tap(x, y); Gadget_MarkTapConsumed(); break;
+        case Mode::Study: Study_Tap(); Gadget_MarkTapConsumed(); break;
+        case Mode::Move: Move_Tap(); Gadget_MarkTapConsumed(); break;
+        case Mode::Wave: Wave_Tap(x); Gadget_MarkTapConsumed(); break;
+        case Mode::Lava: Lava_Tap(); Gadget_MarkTapConsumed(); break;
+        case Mode::Hourglass: Hourglass_Tap(); Gadget_MarkTapConsumed(); break;
         case Mode::Timer: tapTimer(x, y); break;
         case Mode::Settings: SettingsUi_Tap(x, y); break;
         case Mode::Tools:
@@ -1872,10 +1872,12 @@ void Gadget_Gesture(Gesture g, int x, int y)
         case Mode::Message:  // back home
           state.mode = state.home;
           state.mode_until_ms = 0;
+          Gadget_MarkTapConsumed();
           break;
         default:
           if (!Gadget_Draws(state.mode)) {  // info, image: back home
             state.mode = Mode::Clock;
+            Gadget_MarkTapConsumed();
           }
           break;
       }

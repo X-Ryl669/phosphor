@@ -1,6 +1,7 @@
 #ifdef BOARD_TOUCH349
 
 #include "Apps.h"
+#include "Gadget.h"
 #include "../../../core/state.h"
 #include "Radio.h"
 #include "GameBlackjack.h"
@@ -99,8 +100,9 @@ void Apps_TapMenu(Mode menu, int x, int y)
   int x0, w;
   tileSpan(0, n, x0, w);
   int i = constrain((x - x0 + TILE_GAP / 2) / (w + TILE_GAP), 0, n - 1);
-  if (x < x0 - EDGE) return;
+  if (x < x0 - EDGE) return;  // beside the tiles: the tap stays idle
   Apps_Open(list[i]->key);
+  Gadget_MarkTapConsumed();
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
